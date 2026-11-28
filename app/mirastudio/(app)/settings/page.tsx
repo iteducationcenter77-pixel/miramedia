@@ -1,0 +1,111 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Download, LogOut, RotateCcw, Trash2, Upload } from "lucide-react";
+import { useStudio } from "@/lib/studio/store";
+import { emptyState, seedState } from "@/lib/studio/seed";
+import type { StudioState } from "@/lib/studio/types";
+import { PageHead } from "@/components/studio/ui";
+
+export default function SettingsPage() {
+  const { state, dispatch } = useStudio();
+  const [agentMode, setAgentMode] = useState<string>("…");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    fetch("/api/agent")
+      .then((r) => r.json())
+      .then((d) => setAgentMode(d.mode === "claude" ? `Claude (${d.model})` : "Offline mode — add ANTHROPIC_API_KEY to enable Claude"))
+      .catch(() => setAgentMode("Unavailable"));
+  }, []);
+
+  function exportData() {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `mira-studio-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  async function importData(files: FileList | null) {
+    const f = files?.[0];
+    if (!f) return;
+    try {
+      const parsed = JSON.parse(await f.text()) as StudioState;
+      if (parsed.version !== 1 || !Array.isArray(parsed.clients) || !Array.isArray(parsed.posts)) throw new Error();
+      if (confirm("Replace the current workspace with this backup?")) dispatch({ type: "replace_state", state: parsed });
+    } catch {
+      alert("That file isn’t a MIRΛ Studio backup.");
+    }
+  }
+
+  return (
+    <div className="page narrow">
+      <PageHead eyebrow="Settings" title="Workspace" />
+
+      <section className="card pad-lg settings">
+        <label className="lbl">Workspace name</label>
+        <input className="inp" defaultValue={state.workspace} onBlur={(e) => e.target.value.trim() && dispatch({ type: "set_workspace", name: e.target.value.trim() })} />
+
+        <div className="set-row">
+          <div>
+            <strong>MIRΛ Agent</strong>
+            <span>{agentMode}</span>
+          </div>
+        </div>
+        <div className="set-row">
+          <div>
+            <strong>Live publishing</strong>
+            <span>
+              Not connected yet. Posts are planned, approved and scheduled here; automatic posting to Instagram, Facebook, LinkedIn and
+              YouTube switches on once the platform developer apps are approved and their keys are added to the deployment.
+            </span>
+          </div>
+          <span className="pill-muted">Planning mode</span>
+        </div>
+        <div className="set-row">
+          <div>
+            <strong>Where data is saved</strong>
+            <span>In this browser. Export a backup to move the workspace to another device or teammate.</span>
+          </div>
+        </div>
+      </section>
+
+      <section className="card pad-lg settings">
+        <h2 className="set-h">Data</h2>
+        <div className="set-actions">
+          <button className="btn-s" onClick={exportData}>
+            <Download size={15} /> Export backup
+          </button>
+          <button className="btn-s" onClick={() => fileRef.current?.click()}>
+            <Upload size={15} /> Import backup
+          </button>
+          <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => importData(e.target.files)} />
+          <button className="btn-s" onClick={() => confirm("Reset to the sample workspace? Current data will be replaced.") && dispatch({ type: "replace_state", state: seedState() })}>
+            <RotateCcw size={15} /> Load sample data
+          </button>
+          <button
+            className="btn-s danger"
+            onClick={() => confirm("Clear every client, post and file? This can’t be undone (export a backup first).") && dispatch({ type: "replace_state", state: emptyState(state.workspace) })}
+          >
+            <Trash2 size={15} /> Start fresh
+          </button>
+        </div>
+      </section>
+
+      <section className="card pad-lg settings">
+        <h2 className="set-h">Session</h2>
+        <button
+          className="btn-s"
+          onClick={async () => {
+            await fetch("/api/studio-login", { method: "DELETE" });
+            window.location.href = "/mirastudio/login";
+          }}
+        >
+          <LogOut size={15} /> Lock studio
+        </button>
+      </section>
+    </div>
+  );
+}
