@@ -34,10 +34,10 @@ export const defaultContent: SiteContent = {
   heroLead:
     "is a premium digital marketing agency for brands that want to be remembered. Four letters, four services — Marketing, Identity, Reach and Analytics — and one clear promise: growth you can see.",
   founder: "Hamidul Islam",
-  email: "hello@miramedia.in",
-  phone: "",
-  whatsapp: "",
-  instagram: "",
+  email: "miramedia.in@gmail.com",
+  phone: "+91 86383 73298",
+  whatsapp: "918638373298",
+  instagram: "miramedia.in",
   address: "Howly, Barpeta, Assam 781316",
   packages: [
     {
