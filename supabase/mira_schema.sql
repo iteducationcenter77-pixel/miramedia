@@ -149,49 +149,14 @@ begin
 end;
 $$;
 
-create or replace function public.mira_admin_list_admins()
-returns table (user_id uuid, email text, created_at timestamptz)
-language sql stable security definer set search_path = ''
-as $$ select s.user_id, s.email, s.created_at from public.app_superadmins s where (select public.is_superadmin()) order by s.created_at; $$;
-
-create or replace function public.mira_admin_add_admin(p_email text)
-returns text language plpgsql security definer set search_path = ''
-as $$
-declare uid uuid;
-begin
-  if not (select public.is_superadmin()) then raise exception 'Not authorised' using errcode = '42501'; end if;
-  select id into uid from auth.users where lower(email) = lower(trim(p_email));
-  if uid is null then return 'No account with that email. Ask them to create an account first.'; end if;
-  insert into public.app_superadmins (user_id, email) values (uid, lower(trim(p_email))) on conflict (user_id) do nothing;
-  return 'ok';
-end;
-$$;
-
-create or replace function public.mira_admin_remove_admin(p_user uuid)
-returns text language plpgsql security definer set search_path = ''
-as $$
-begin
-  if not (select public.is_superadmin()) then raise exception 'Not authorised' using errcode = '42501'; end if;
-  if p_user = auth.uid() then return 'You can’t remove yourself.'; end if;
-  delete from public.app_superadmins where user_id = p_user;
-  return 'ok';
-end;
-$$;
-
 revoke all on function public.mira_account_active()                     from public, anon;
 revoke all on function public.mira_request_access(text, text, text)     from public, anon;
 revoke all on function public.mira_admin_accounts()                     from public, anon;
 revoke all on function public.mira_admin_set_status(uuid, text, text)   from public, anon;
-revoke all on function public.mira_admin_list_admins()                  from public, anon;
-revoke all on function public.mira_admin_add_admin(text)                from public, anon;
-revoke all on function public.mira_admin_remove_admin(uuid)             from public, anon;
 grant execute on function public.mira_account_active()                   to authenticated;
 grant execute on function public.mira_request_access(text, text, text)   to authenticated;
 grant execute on function public.mira_admin_accounts()                   to authenticated;
 grant execute on function public.mira_admin_set_status(uuid, text, text) to authenticated;
-grant execute on function public.mira_admin_list_admins()                to authenticated;
-grant execute on function public.mira_admin_add_admin(text)              to authenticated;
-grant execute on function public.mira_admin_remove_admin(uuid)           to authenticated;
 
 -- ─── Sign-up trigger ─────────────────────────────────────────────────────────
 -- MIRΛ Studio sign-ups send metadata app = 'mira_studio' and get a Studio account only.
@@ -202,6 +167,10 @@ as $$
 declare
   inst text := nullif(trim(coalesce(new.raw_user_meta_data ->> 'institute_name', '')), '');
 begin
+  if coalesce(new.raw_user_meta_data ->> 'app', '') = 'mira_admin' then
+    return new;
+  end if;
+
   if coalesce(new.raw_user_meta_data ->> 'app', '') = 'mira_studio' then
     insert into public.mira_accounts (id, email, full_name, business_name, phone)
     values (new.id, new.email,
@@ -239,3 +208,52 @@ create policy "MIRA Studio users update own media" on storage.objects for update
 drop policy if exists "MIRA Studio users delete own media" on storage.objects;
 create policy "MIRA Studio users delete own media" on storage.objects for delete to authenticated
   using (bucket_id = 'mira-media' and (storage.foldername(name))[1] = (select auth.uid())::text and (select public.mira_account_active()));
+
+-- ─── Single company admin (migration mira_single_admin) ──────────────────────
+-- MIRΛ Admin has one login: the company email below. Its account becomes administrator
+-- (app_superadmins) only after its email address is verified. Users never become admins.
+create table if not exists public.mira_admin_email (
+  email      text primary key,
+  created_at timestamptz not null default now()
+);
+alter table public.mira_admin_email enable row level security;
+revoke all on public.mira_admin_email from anon, authenticated;
+insert into public.mira_admin_email (email) values ('miramedia.in@gmail.com') on conflict do nothing;
+
+create or replace function public.mira_grant_company_admin()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+begin
+  if new.email_confirmed_at is not null
+     and exists (select 1 from public.mira_admin_email a where a.email = lower(new.email)) then
+    insert into public.app_superadmins (user_id, email) values (new.id, lower(new.email))
+    on conflict (user_id) do nothing;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.mira_grant_company_admin() from public, anon, authenticated;
+drop trigger if exists on_auth_user_mira_admin on auth.users;
+create trigger on_auth_user_mira_admin
+  after insert or update of email_confirmed_at on auth.users
+  for each row execute function public.mira_grant_company_admin();
+
+-- handle_new_user() also has a first branch: metadata app = 'mira_admin' -> return new (no rows).
+
+create or replace function public.mira_admin_account_data(target uuid)
+returns jsonb language sql stable security definer set search_path = ''
+as $$
+  select case when (select public.is_superadmin()) then jsonb_build_object(
+    'clients',  coalesce((select jsonb_agg(c.data) from public.mira_clients c where c.owner = target), '[]'::jsonb),
+    'posts',    coalesce((select jsonb_agg(jsonb_build_object(
+                    'id', p.data ->> 'id', 'clientId', p.data ->> 'clientId', 'title', p.data ->> 'title',
+                    'format', p.data ->> 'format', 'status', p.data ->> 'status', 'scheduledAt', p.data ->> 'scheduledAt',
+                    'platforms', p.data -> 'platforms', 'createdBy', p.data ->> 'createdBy', 'media', p.data -> 'media'))
+                  from public.mira_posts p where p.owner = target), '[]'::jsonb),
+    'media',    (select count(*) from public.mira_media m where m.owner = target),
+    'activity', coalesce((select jsonb_agg(x.data order by x.updated_at desc) from (
+                    select a.data, a.updated_at from public.mira_activity a where a.owner = target order by a.updated_at desc limit 15) x), '[]'::jsonb)
+  ) else null end;
+$$;
+revoke all on function public.mira_admin_account_data(uuid) from public, anon;
+grant execute on function public.mira_admin_account_data(uuid) to authenticated;

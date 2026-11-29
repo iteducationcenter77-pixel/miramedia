@@ -6,53 +6,39 @@ import {
   ArrowRight,
   ArrowUpRight,
   Building2,
-  Check,
-  ExternalLink,
   Globe,
   Inbox,
+  KeyRound,
   LayoutGrid,
   Loader2,
   Lock,
   LogOut,
   Mail,
-  Plus,
   RefreshCw,
   Search,
-  ShieldCheck,
   Trash2,
   Users,
-  X,
 } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase";
-import { defaultContent, normalizeContent, type Package, type SiteContent } from "@/lib/site";
+import { defaultContent, normalizeContent, type SiteContent } from "@/lib/site";
 import { MiraWord } from "@/components/brand";
+import {
+  InstituteDetail,
+  STATUS_LABEL,
+  StatusActions,
+  StatusChip,
+  StudioDetail,
+  fmtAgo,
+  fmtDate,
+  inr,
+  type InstituteRow,
+  type Status,
+  type StudioRow,
+} from "./details";
+import { WebsiteEditor } from "./website";
 
-type Status = "pending" | "approved" | "paused" | "rejected";
-interface StudioRow {
-  id: string;
-  email: string | null;
-  full_name: string | null;
-  business_name: string | null;
-  phone: string | null;
-  status: Status;
-  status_note: string | null;
-  created_at: string;
-  clients: number;
-  posts: number;
-  last_activity: string | null;
-}
-interface InstituteRow {
-  id: string;
-  email: string | null;
-  institute_name: string | null;
-  status: Status;
-  status_note: string | null;
-  created_at: string;
-  students: number;
-  payments: number;
-  collected: number;
-  last_activity: string | null;
-}
+const COMPANY_EMAIL = "miramedia.in@gmail.com";
+
 interface Lead {
   id: string;
   name: string;
@@ -63,71 +49,130 @@ interface Lead {
   status: "new" | "contacted" | "won" | "closed";
   created_at: string;
 }
-interface AdminRow {
-  user_id: string;
-  email: string | null;
-  created_at: string;
-}
 
-type Tab = "overview" | "studio" | "institutes" | "website" | "leads" | "admins";
+type Tab = "overview" | "studio" | "institutes" | "website" | "leads" | "account";
 
-const STATUS_LABEL: Record<Status, string> = { pending: "Pending", approved: "Approved", paused: "Paused", rejected: "Rejected" };
-const fmtDate = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";
-const fmtAgo = (iso: string | null) => {
-  if (!iso) return "No activity";
-  const d = (Date.now() - new Date(iso).getTime()) / 86_400_000;
-  return d < 1 ? "Today" : d < 2 ? "Yesterday" : `${Math.floor(d)} days ago`;
-};
-const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+/* ───────────── Sign in / first-time setup ───────────── */
 
-/* ───────────── Sign-in ───────────── */
-
-function AdminLogin({ notAdmin, onSignOut }: { notAdmin: boolean; onSignOut: () => void }) {
+function AdminAuth({ recovery, notAdmin, session, onDone }: { recovery: boolean; notAdmin: boolean; session: Session | null; onDone: () => void }) {
   const sb = supabaseBrowser();
-  const [email, setEmail] = useState("");
+  const [mode, setMode] = useState<"in" | "setup" | "forgot">("in");
+  const [email, setEmail] = useState(COMPANY_EMAIL);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const home = typeof window !== "undefined" ? `${window.location.origin}/admin` : undefined;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      if (recovery) {
+        const { error } = await sb.auth.updateUser({ password });
+        if (error) throw error;
+        onDone();
+      } else if (mode === "in") {
+        const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
+        if (error) throw error;
+      } else if (mode === "setup") {
+        const { data, error } = await sb.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: home, data: { app: "mira_admin" } } });
+        if (error) throw error;
+        // Supabase returns no identities when the email is already registered.
+        if (data.user && data.user.identities && data.user.identities.length === 0) {
+          setMsg({ ok: false, text: "This email already has a password. Sign in, or use “Forgot password”." });
+        } else {
+          setMsg({ ok: true, text: `Verification email sent to ${email}. Open it and click the link — then sign in here.` });
+        }
+      } else {
+        const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: home });
+        if (error) throw error;
+        setMsg({ ok: true, text: "A password reset link is on its way to that inbox." });
+      }
+    } catch (err) {
+      const text = err instanceof Error ? err.message : "Something went wrong.";
+      setMsg({ ok: false, text: /invalid login/i.test(text) ? "Email or password is incorrect." : /not confirmed/i.test(text) ? "Verify the email first — open the link we sent you." : text });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="login">
-      <form
-        className="login-card"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          setErr("");
-          const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
-          setBusy(false);
-          if (error) setErr(/invalid login/i.test(error.message) ? "Email or password is incorrect." : error.message);
-        }}
-      >
+      <form className="login-card" onSubmit={submit}>
         <img src="/brand/icon-dark.webp" alt="" width={64} height={64} className="login-icon" />
         <h1>
           <MiraWord weight={400} style={{ fontSize: 30 }} /> Admin
         </h1>
-        {notAdmin ? (
+        {notAdmin && session ? (
           <>
-            <p className="login-error">That account is not a MIRΛ administrator.</p>
-            <button type="button" className="btn-s wide" onClick={onSignOut}>
-              <LogOut size={15} /> Sign in with another account
+            <p className="login-error">{session.user.email} doesn’t have access to MIRΛ Admin.</p>
+            <button type="button" className="btn-s wide" onClick={() => sb.auth.signOut()}>
+              <LogOut size={15} /> Sign out
+            </button>
+          </>
+        ) : recovery ? (
+          <>
+            <p>Choose a new password for MIRΛ Admin.</p>
+            <label className="login-field">
+              <Lock size={16} />
+              <input type="password" required minLength={8} autoFocus value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password (8+ characters)" autoComplete="new-password" />
+            </label>
+            {msg && <p className={msg.ok ? "login-ok" : "login-error"}>{msg.text}</p>}
+            <button className="btn-s dark wide" disabled={busy}>
+              {busy && <Loader2 size={16} className="spin" />} Save password
             </button>
           </>
         ) : (
           <>
-            <p>Control centre for the MIRΛ website, Studio and Institute Manager.</p>
+            <p>
+              {mode === "setup"
+                ? "First-time setup: create the password for the MIRΛ company account. We’ll send a verification link to the company inbox."
+                : mode === "forgot"
+                  ? "We’ll email a reset link to the company inbox."
+                  : "MIRΛ company control centre."}
+            </p>
             <label className="login-field">
               <Mail size={16} />
-              <input type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Administrator email" autoComplete="email" />
+              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Company email" autoComplete="email" />
             </label>
-            <label className="login-field">
-              <Lock size={16} />
-              <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" autoComplete="current-password" />
-            </label>
-            {err && <p className="login-error">{err}</p>}
+            {mode !== "forgot" && (
+              <label className="login-field">
+                <Lock size={16} />
+                <input
+                  type="password"
+                  required
+                  autoFocus
+                  minLength={mode === "setup" ? 8 : undefined}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={mode === "setup" ? "Create a password (8+ characters)" : "Password"}
+                  autoComplete={mode === "setup" ? "new-password" : "current-password"}
+                />
+              </label>
+            )}
+            {msg && <p className={msg.ok ? "login-ok" : "login-error"}>{msg.text}</p>}
             <button className="btn-s dark wide" disabled={busy}>
-              {busy ? <Loader2 size={16} className="spin" /> : null} Sign in <ArrowRight size={16} />
+              {busy && <Loader2 size={16} className="spin" />}
+              {mode === "in" ? "Sign in" : mode === "setup" ? "Create password" : "Send reset link"} <ArrowRight size={16} />
             </button>
+            <div className="auth-links">
+              {mode !== "in" && (
+                <button type="button" className="link-btn" onClick={() => (setMode("in"), setMsg(null))}>
+                  Back to sign in
+                </button>
+              )}
+              {mode === "in" && (
+                <>
+                  <button type="button" className="link-btn" onClick={() => (setMode("forgot"), setMsg(null))}>
+                    Forgot password?
+                  </button>
+                  <button type="button" className="link-btn" onClick={() => (setMode("setup"), setMsg(null))}>
+                    <KeyRound size={13} /> First-time setup
+                  </button>
+                </>
+              )}
+            </div>
           </>
         )}
         <a href="/" className="login-back">
@@ -138,68 +183,7 @@ function AdminLogin({ notAdmin, onSignOut }: { notAdmin: boolean; onSignOut: () 
   );
 }
 
-/* ───────────── Shared bits ───────────── */
-
-function StatusChip({ status }: { status: Status }) {
-  return <span className={`st-chip ${status}`}>{STATUS_LABEL[status]}</span>;
-}
-
-function StatusActions({ status, onSet }: { status: Status; onSet: (s: Status) => void }) {
-  return (
-    <div className="st-actions">
-      {status !== "approved" && (
-        <button className="btn-s sm dark" onClick={() => onSet("approved")}>
-          <Check size={13} /> Approve
-        </button>
-      )}
-      {status === "approved" && (
-        <button className="btn-s sm" onClick={() => onSet("paused")}>
-          Pause
-        </button>
-      )}
-      {status !== "pending" && status !== "approved" && (
-        <button className="btn-s sm" onClick={() => onSet("pending")}>
-          Set pending
-        </button>
-      )}
-      {status !== "rejected" && (
-        <button className="btn-s sm danger" onClick={() => onSet("rejected")}>
-          Reject
-        </button>
-      )}
-    </div>
-  );
-}
-
-function Filters({
-  q,
-  setQ,
-  filter,
-  setFilter,
-  counts,
-}: {
-  q: string;
-  setQ: (v: string) => void;
-  filter: Status | "all";
-  setFilter: (v: Status | "all") => void;
-  counts: Record<Status | "all", number>;
-}) {
-  return (
-    <div className="filters">
-      <div className="seg">
-        {(["all", "pending", "approved", "paused", "rejected"] as const).map((s) => (
-          <button key={s} className={filter === s ? "on" : ""} onClick={() => setFilter(s)}>
-            {s === "all" ? "All" : STATUS_LABEL[s]} <em>{counts[s]}</em>
-          </button>
-        ))}
-      </div>
-      <label className="search">
-        <Search size={15} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or email" />
-      </label>
-    </div>
-  );
-}
+/* ───────────── Lists ───────────── */
 
 function useFiltered<T extends { status: Status }>(rows: T[], text: (r: T) => string) {
   const [q, setQ] = useState("");
@@ -213,128 +197,27 @@ function useFiltered<T extends { status: Status }>(rows: T[], text: (r: T) => st
   return { q, setQ, filter, setFilter, counts, list };
 }
 
-/* ───────────── Website editor ───────────── */
-
-function WebsiteEditor({ initial, onSave }: { initial: SiteContent; onSave: (c: SiteContent) => Promise<string | null> }) {
-  const [c, setC] = useState<SiteContent>(initial);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  useEffect(() => setC(initial), [initial]);
-  const set = (k: keyof SiteContent) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setC((v) => ({ ...v, [k]: e.target.value }));
-  const setPkg = (i: number, patch: Partial<Package>) => setC((v) => ({ ...v, packages: v.packages.map((p, k) => (k === i ? { ...p, ...patch } : p)) }));
-
+function Filters({ q, setQ, filter, setFilter, counts }: ReturnType<typeof useFiltered<{ status: Status }>>) {
   return (
-    <div className="web-edit">
-      <section className="card pad-lg">
-        <h2 className="set-h">Hero</h2>
-        <label className="lbl">Brand line</label>
-        <input className="inp" value={c.tagline} onChange={set("tagline")} placeholder="Market smarter. Reach higher." />
-        <p className="hint">The first sentence shows light, the second bold.</p>
-        <label className="lbl">Introduction (after “MIRΛ”)</label>
-        <textarea className="inp" rows={3} value={c.heroLead} onChange={set("heroLead")} />
-      </section>
-
-      <section className="card pad-lg">
-        <h2 className="set-h">Contact details</h2>
-        <div className="grid2">
-          <div>
-            <label className="lbl">Email</label>
-            <input className="inp" value={c.email} onChange={set("email")} />
-          </div>
-          <div>
-            <label className="lbl">Phone</label>
-            <input className="inp" value={c.phone} onChange={set("phone")} placeholder="+91 …" />
-          </div>
-          <div>
-            <label className="lbl">WhatsApp number</label>
-            <input className="inp" value={c.whatsapp} onChange={set("whatsapp")} placeholder="919000000000 (with country code)" />
-          </div>
-          <div>
-            <label className="lbl">Instagram handle</label>
-            <input className="inp" value={c.instagram} onChange={set("instagram")} placeholder="miramedia.in" />
-          </div>
-          <div>
-            <label className="lbl">Address</label>
-            <input className="inp" value={c.address} onChange={set("address")} />
-          </div>
-          <div>
-            <label className="lbl">Founder</label>
-            <input className="inp" value={c.founder} onChange={set("founder")} />
-          </div>
-        </div>
-      </section>
-
-      <section className="card pad-lg">
-        <div className="card-head flat">
-          <h2 className="set-h" style={{ margin: 0 }}>
-            Packages
-          </h2>
-          <button
-            className="btn-s sm"
-            onClick={() => setC((v) => ({ ...v, packages: [...v.packages, { name: "New plan", price: "₹", period: "/ month", blurb: "", features: [], featured: false }] }))}
-          >
-            <Plus size={13} /> Add package
+    <div className="filters">
+      <div className="seg">
+        {(["all", "pending", "approved", "paused", "rejected"] as const).map((s) => (
+          <button key={s} className={filter === s ? "on" : ""} onClick={() => setFilter(s)}>
+            {s === "all" ? "All" : STATUS_LABEL[s]} <em>{counts[s]}</em>
           </button>
-        </div>
-        <div className="pkg-grid">
-          {c.packages.map((p, i) => (
-            <div className={`pkg ${p.featured ? "feat" : ""}`} key={i}>
-              <div className="grid2">
-                <div>
-                  <label className="lbl">Name</label>
-                  <input className="inp" value={p.name} onChange={(e) => setPkg(i, { name: e.target.value })} />
-                </div>
-                <div>
-                  <label className="lbl">Price</label>
-                  <input className="inp" value={p.price} onChange={(e) => setPkg(i, { price: e.target.value })} />
-                </div>
-              </div>
-              <label className="lbl">Period</label>
-              <input className="inp" value={p.period} onChange={(e) => setPkg(i, { period: e.target.value })} placeholder="/ month" />
-              <label className="lbl">Short description</label>
-              <textarea className="inp" rows={2} value={p.blurb} onChange={(e) => setPkg(i, { blurb: e.target.value })} />
-              <label className="lbl">Features (one per line)</label>
-              <textarea className="inp" rows={5} value={p.features.join("\n")} onChange={(e) => setPkg(i, { features: e.target.value.split("\n") })} />
-              <div className="pkg-foot">
-                <label className="check">
-                  <input type="checkbox" checked={p.featured} onChange={(e) => setPkg(i, { featured: e.target.checked })} /> Highlight as “Most chosen”
-                </label>
-                <button className="icon-btn" aria-label="Remove package" onClick={() => setC((v) => ({ ...v, packages: v.packages.filter((_, k) => k !== i) }))}>
-                  <Trash2 size={15} />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <div className="save-bar">
-        {msg && <span className={msg.ok ? "ok" : "err"}>{msg.text}</span>}
-        <button className="btn-s" onClick={() => setC(initial)}>
-          Undo changes
-        </button>
-        <button
-          className="btn-s dark"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            setMsg(null);
-            const clean = normalizeContent({ ...c, packages: c.packages.map((p) => ({ ...p, features: p.features.map((f) => f.trim()).filter(Boolean) })) });
-            const err = await onSave(clean);
-            setBusy(false);
-            setMsg(err ? { ok: false, text: err } : { ok: true, text: "Saved — the website is updated." });
-          }}
-        >
-          {busy ? <Loader2 size={15} className="spin" /> : <Check size={15} />} Publish to website
-        </button>
+        ))}
       </div>
+      <label className="search">
+        <Search size={15} />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, email or phone" />
+      </label>
     </div>
   );
 }
 
 /* ───────────── Console ───────────── */
 
-function Console({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
+function Console({ session }: { session: Session }) {
   const sb = supabaseBrowser();
   const [tab, setTab] = useState<Tab>("overview");
   const [loading, setLoading] = useState(true);
@@ -342,26 +225,25 @@ function Console({ session, onSignOut }: { session: Session; onSignOut: () => vo
   const [studio, setStudio] = useState<StudioRow[]>([]);
   const [institutes, setInstitutes] = useState<InstituteRow[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
-  const [admins, setAdmins] = useState<AdminRow[]>([]);
   const [content, setContent] = useState<SiteContent>(defaultContent);
-  const [newAdmin, setNewAdmin] = useState("");
-  const [adminMsg, setAdminMsg] = useState("");
+  const [openStudio, setOpenStudio] = useState<string | null>(null);
+  const [openInst, setOpenInst] = useState<string | null>(null);
+  const [pw, setPw] = useState("");
+  const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [s, i, l, a, w] = await Promise.all([
+    const [s, i, l, w] = await Promise.all([
       sb.rpc("mira_admin_accounts"),
       sb.rpc("admin_institutes"),
       sb.from("mira_leads").select("*").order("created_at", { ascending: false }).limit(500),
-      sb.rpc("mira_admin_list_admins"),
       sb.from("mira_site").select("data").eq("key", "site").maybeSingle(),
     ]);
-    const firstErr = [s, i, l, a, w].find((r) => r.error)?.error;
+    const firstErr = [s, i, l, w].find((r) => r.error)?.error;
     setError(firstErr ? firstErr.message : null);
     setStudio((s.data as StudioRow[]) ?? []);
     setInstitutes(((i.data as InstituteRow[]) ?? []).map((r) => ({ ...r, collected: Number(r.collected) || 0 })));
     setLeads((l.data as Lead[]) ?? []);
-    setAdmins((a.data as AdminRow[]) ?? []);
     setContent(w.data ? normalizeContent((w.data as { data: unknown }).data) : defaultContent);
     setLoading(false);
   }, [sb]);
@@ -371,14 +253,14 @@ function Console({ session, onSignOut }: { session: Session; onSignOut: () => vo
   }, [load]);
 
   async function setStudioStatus(row: StudioRow, status: Status) {
-    const note = status === "approved" ? "" : prompt(`Note shown to ${row.business_name || row.email} (optional)`, row.status_note || "") ?? null;
+    const note = status === "approved" ? "" : prompt(`Optional note shown to ${row.business_name || row.email}`, row.status_note || "");
     if (note === null) return;
     const { error } = await sb.rpc("mira_admin_set_status", { target: row.id, new_status: status, note: note || null });
     if (error) return alert(error.message);
     setStudio((rows) => rows.map((r) => (r.id === row.id ? { ...r, status, status_note: note || null } : r)));
   }
   async function setInstituteStatus(row: InstituteRow, status: Status) {
-    const note = status === "approved" ? "" : prompt(`Note shown to ${row.institute_name || row.email} (optional)`, row.status_note || "") ?? null;
+    const note = status === "approved" ? "" : prompt(`Optional note shown to ${row.institute_name || row.email}`, row.status_note || "");
     if (note === null) return;
     const { error } = await sb.rpc("admin_set_status", { target: row.id, new_status: status, note: note || null });
     if (error) return alert(error.message);
@@ -408,26 +290,34 @@ function Console({ session, onSignOut }: { session: Session; onSignOut: () => vo
   const newLeads = leads.filter((l) => l.status === "new").length;
   const pendingStudio = studio.filter((r) => r.status === "pending").length;
   const pendingInst = institutes.filter((r) => r.status === "pending").length;
+  const recentJoins = [
+    ...studio.map((r) => ({ kind: "studio" as const, id: r.id, name: r.business_name || r.full_name || r.email || "", email: r.email, at: r.created_at, status: r.status })),
+    ...institutes.map((r) => ({ kind: "inst" as const, id: r.id, name: r.institute_name || r.email || "", email: r.email, at: r.created_at, status: r.status })),
+  ]
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 8);
+  const studioRow = studio.find((r) => r.id === openStudio);
+  const instRow = institutes.find((r) => r.id === openInst);
 
   const NAV: { id: Tab; label: string; icon: typeof Users; badge?: number }[] = [
     { id: "overview", label: "Overview", icon: LayoutGrid },
-    { id: "studio", label: "Studio users", icon: Users, badge: pendingStudio },
+    { id: "studio", label: "Studio accounts", icon: Users, badge: pendingStudio },
     { id: "institutes", label: "Institutes", icon: Building2, badge: pendingInst },
-    { id: "website", label: "Website", icon: Globe },
     { id: "leads", label: "Enquiries", icon: Inbox, badge: newLeads },
-    { id: "admins", label: "Administrators", icon: ShieldCheck },
+    { id: "website", label: "Website", icon: Globe },
+    { id: "account", label: "Admin account", icon: KeyRound },
   ];
 
   return (
     <div className="studio admin">
       <aside className="side">
-        <a href="/admin" className="side-logo">
+        <div className="side-logo">
           <img src="/brand/icon-dark.webp" alt="" width={38} height={38} />
           <span>
             <MiraWord weight={500} style={{ fontSize: 17 }} />
             <small>Admin</small>
           </span>
-        </a>
+        </div>
         <nav className="side-nav" aria-label="Admin">
           {NAV.map((n) => (
             <a
@@ -446,25 +336,10 @@ function Console({ session, onSignOut }: { session: Session; onSignOut: () => vo
           ))}
         </nav>
         <div className="side-bottom">
-          <a href="/" target="_blank" rel="noopener">
-            <Globe size={17} strokeWidth={1.7} />
-            <span>Website</span>
-            <ExternalLink size={13} className="ext" />
-          </a>
-          <a href="/mirastudio" target="_blank" rel="noopener">
-            <LayoutGrid size={17} strokeWidth={1.7} />
-            <span>MIRΛ Studio</span>
-            <ExternalLink size={13} className="ext" />
-          </a>
-          <a href="/institutemanager/admin" target="_blank" rel="noopener">
-            <Building2 size={17} strokeWidth={1.7} />
-            <span>Institute console</span>
-            <ExternalLink size={13} className="ext" />
-          </a>
-          <button className="side-user" onClick={onSignOut} title="Sign out">
-            <span className="side-user-av">{(session.user.email || "?").slice(0, 1).toUpperCase()}</span>
+          <button className="side-user" onClick={() => sb.auth.signOut()} title="Sign out">
+            <span className="side-user-av">M</span>
             <span className="side-user-txt">
-              <b>Administrator</b>
+              <b>MIRΛ Admin</b>
               <small>{session.user.email}</small>
             </span>
             <LogOut size={15} />
@@ -480,6 +355,9 @@ function Console({ session, onSignOut }: { session: Session; onSignOut: () => vo
           <div className="top-actions">
             <button className="btn-s" onClick={load} disabled={loading}>
               <RefreshCw size={14} className={loading ? "spin" : ""} /> Refresh
+            </button>
+            <button className="btn-s mobile-only" onClick={() => sb.auth.signOut()}>
+              <LogOut size={14} />
             </button>
           </div>
         </header>
@@ -499,35 +377,37 @@ function Console({ session, onSignOut }: { session: Session; onSignOut: () => vo
               <>
                 <div className="page-head">
                   <div>
-                    <p className="eyebrow">MIRΛ Control Centre</p>
-                    <h1>Everything at a glance</h1>
+                    <p className="eyebrow">{new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}</p>
+                    <h1>MIRΛ at a glance</h1>
                   </div>
                 </div>
                 <div className="kpis">
                   <button className="kpi" onClick={() => setTab("studio")}>
-                    <strong>{studio.length}</strong>
-                    <span>Studio accounts · {pendingStudio} waiting</span>
+                    <strong>{studio.filter((r) => r.status === "approved").length}</strong>
+                    <span>
+                      Active Studio accounts · {pendingStudio} waiting
+                    </span>
                   </button>
                   <button className="kpi" onClick={() => setTab("institutes")}>
-                    <strong>{institutes.length}</strong>
-                    <span>Institutes · {pendingInst} waiting</span>
+                    <strong>{institutes.filter((r) => r.status === "approved").length}</strong>
+                    <span>Active institutes · {pendingInst} waiting</span>
+                  </button>
+                  <button className="kpi" onClick={() => setTab("institutes")}>
+                    <strong>{institutes.reduce((s, r) => s + r.students, 0)}</strong>
+                    <span>Students across institutes</span>
                   </button>
                   <button className="kpi" onClick={() => setTab("leads")}>
                     <strong>{newLeads}</strong>
-                    <span>New enquiries</span>
+                    <span>New website enquiries</span>
                   </button>
-                  <div className="kpi">
-                    <strong>{inr(institutes.reduce((s, r) => s + r.collected, 0))}</strong>
-                    <span>Fees collected by institutes</span>
-                  </div>
                 </div>
                 <div className="ov-grid">
                   <section className="card">
                     <div className="card-head">
-                      <h2>Waiting for approval</h2>
+                      <h2>Waiting for your approval</h2>
                     </div>
                     {pendingStudio + pendingInst === 0 ? (
-                      <p className="muted pad">Nobody is waiting. 🎉</p>
+                      <p className="muted pad">Nobody is waiting.</p>
                     ) : (
                       <ul className="ov-list">
                         {studio
@@ -535,12 +415,12 @@ function Console({ session, onSignOut }: { session: Session; onSignOut: () => vo
                           .map((r) => (
                             <li key={r.id}>
                               <span className="tag studio">Studio</span>
-                              <div>
+                              <button className="ov-open" onClick={() => setOpenStudio(r.id)}>
                                 <strong>{r.business_name || r.full_name || r.email}</strong>
                                 <small>
                                   {r.email} · {fmtDate(r.created_at)}
                                 </small>
-                              </div>
+                              </button>
                               <button className="btn-s sm dark" onClick={() => setStudioStatus(r, "approved")}>
                                 Approve
                               </button>
@@ -551,17 +431,38 @@ function Console({ session, onSignOut }: { session: Session; onSignOut: () => vo
                           .map((r) => (
                             <li key={r.id}>
                               <span className="tag inst">Institute</span>
-                              <div>
+                              <button className="ov-open" onClick={() => setOpenInst(r.id)}>
                                 <strong>{r.institute_name || r.email}</strong>
                                 <small>
                                   {r.email} · {fmtDate(r.created_at)}
                                 </small>
-                              </div>
+                              </button>
                               <button className="btn-s sm dark" onClick={() => setInstituteStatus(r, "approved")}>
                                 Approve
                               </button>
                             </li>
                           ))}
+                      </ul>
+                    )}
+                  </section>
+                  <section className="card">
+                    <div className="card-head">
+                      <h2>Newest customers</h2>
+                    </div>
+                    {recentJoins.length === 0 ? (
+                      <p className="muted pad">No customers yet.</p>
+                    ) : (
+                      <ul className="ov-list">
+                        {recentJoins.map((j) => (
+                          <li key={`${j.kind}-${j.id}`}>
+                            <span className={`tag ${j.kind === "studio" ? "studio" : "inst"}`}>{j.kind === "studio" ? "Studio" : "Institute"}</span>
+                            <button className="ov-open" onClick={() => (j.kind === "studio" ? setOpenStudio(j.id) : setOpenInst(j.id))}>
+                              <strong>{j.name}</strong>
+                              <small>Joined {fmtDate(j.at)}</small>
+                            </button>
+                            <StatusChip status={j.status} />
+                          </li>
+                        ))}
                       </ul>
                     )}
                   </section>
@@ -593,6 +494,15 @@ function Console({ session, onSignOut }: { session: Session; onSignOut: () => vo
                       </ul>
                     )}
                   </section>
+                  <section className="card">
+                    <div className="card-head">
+                      <h2>Institute fees collected</h2>
+                    </div>
+                    <p className="big-num">{inr(institutes.reduce((s, r) => s + r.collected, 0))}</p>
+                    <p className="muted small">
+                      Total recorded by all institutes · {institutes.reduce((s, r) => s + r.payments, 0)} receipts
+                    </p>
+                  </section>
                 </div>
               </>
             )}
@@ -601,20 +511,20 @@ function Console({ session, onSignOut }: { session: Session; onSignOut: () => vo
               <>
                 <div className="page-head">
                   <div>
-                    <p className="eyebrow">MIRΛ Studio</p>
-                    <h1>Studio users</h1>
+                    <p className="eyebrow">Platform customers</p>
+                    <h1>Studio accounts</h1>
                   </div>
                 </div>
                 <p className="lead-note">
-                  People who create an account at <b>/mirastudio</b> wait here until you approve them. Approving or pausing takes effect immediately, even if
-                  they have Studio open.
+                  Everyone who signed up to run their digital marketing on MIRΛ Studio. New accounts wait here until you approve them. Approving or pausing
+                  takes effect immediately. Open an account to see its brands, posts and activity.
                 </p>
                 <Filters {...studioF} />
                 <div className="tbl">
-                  {studioF.list.length === 0 && <p className="muted pad-lg">No accounts match.</p>}
+                  {studioF.list.length === 0 && <p className="muted pad-lg">No accounts here yet.</p>}
                   {studioF.list.map((r) => (
                     <div className="tbl-row" key={r.id}>
-                      <div className="tbl-main">
+                      <button className="tbl-main tbl-open" onClick={() => setOpenStudio(r.id)}>
                         <strong>{r.business_name || r.full_name || "—"}</strong>
                         <span>
                           {r.full_name ? `${r.full_name} · ` : ""}
@@ -622,10 +532,10 @@ function Console({ session, onSignOut }: { session: Session; onSignOut: () => vo
                           {r.phone ? ` · ${r.phone}` : ""}
                         </span>
                         {r.status_note && <small className="note">Note: {r.status_note}</small>}
-                      </div>
+                      </button>
                       <div className="tbl-stats">
                         <span>
-                          <b>{r.clients}</b> clients
+                          <b>{r.clients}</b> brands
                         </span>
                         <span>
                           <b>{r.posts}</b> posts
@@ -645,24 +555,24 @@ function Console({ session, onSignOut }: { session: Session; onSignOut: () => vo
               <>
                 <div className="page-head">
                   <div>
-                    <p className="eyebrow">Institute Manager</p>
+                    <p className="eyebrow">Institute Manager customers</p>
                     <h1>Institutes</h1>
                   </div>
-                  <a className="btn-s" href="/institutemanager/admin" target="_blank" rel="noopener">
-                    Full institute console <ArrowUpRight size={14} />
-                  </a>
                 </div>
-                <p className="lead-note">Same accounts and controls as the Institute Manager administrator console. Records and fees are never changed from here.</p>
+                <p className="lead-note">
+                  Every institute using the Institute Manager. Approve, pause or reject access here. Open an institute to see its students, fee collection
+                  and pending dues (read-only).
+                </p>
                 <Filters {...instF} />
                 <div className="tbl">
-                  {instF.list.length === 0 && <p className="muted pad-lg">No institutes match.</p>}
+                  {instF.list.length === 0 && <p className="muted pad-lg">No institutes here yet.</p>}
                   {instF.list.map((r) => (
                     <div className="tbl-row" key={r.id}>
-                      <div className="tbl-main">
+                      <button className="tbl-main tbl-open" onClick={() => setOpenInst(r.id)}>
                         <strong>{r.institute_name || "—"}</strong>
                         <span>{r.email}</span>
                         {r.status_note && <small className="note">Note: {r.status_note}</small>}
-                      </div>
+                      </button>
                       <div className="tbl-stats">
                         <span>
                           <b>{r.students}</b> students
@@ -680,21 +590,6 @@ function Console({ session, onSignOut }: { session: Session; onSignOut: () => vo
                     </div>
                   ))}
                 </div>
-              </>
-            )}
-
-            {tab === "website" && (
-              <>
-                <div className="page-head">
-                  <div>
-                    <p className="eyebrow">miramedia.vercel.app</p>
-                    <h1>Website content</h1>
-                  </div>
-                  <a className="btn-s" href="/" target="_blank" rel="noopener">
-                    View website <ArrowUpRight size={14} />
-                  </a>
-                </div>
-                <WebsiteEditor initial={content} onSave={saveSite} />
               </>
             )}
 
@@ -747,69 +642,77 @@ function Console({ session, onSignOut }: { session: Session; onSignOut: () => vo
               </>
             )}
 
-            {tab === "admins" && (
+            {tab === "website" && (
               <>
                 <div className="page-head">
                   <div>
-                    <p className="eyebrow">Access</p>
-                    <h1>Administrators</h1>
+                    <p className="eyebrow">miramedia.vercel.app</p>
+                    <h1>Website content</h1>
+                  </div>
+                  <a className="btn-s" href="/" target="_blank" rel="noopener">
+                    View website <ArrowUpRight size={14} />
+                  </a>
+                </div>
+                <WebsiteEditor initial={content} onSave={saveSite} />
+              </>
+            )}
+
+            {tab === "account" && (
+              <>
+                <div className="page-head">
+                  <div>
+                    <p className="eyebrow">Security</p>
+                    <h1>Admin account</h1>
                   </div>
                 </div>
-                <p className="lead-note">
-                  Administrators can open this panel and the Institute Manager console. The person needs an account first (Studio or Institute sign-up).
-                </p>
                 <section className="card pad-lg narrow-card">
-                  <ul className="admin-list">
-                    {admins.map((a) => (
-                      <li key={a.user_id}>
-                        <span className="side-user-av">{(a.email || "?").slice(0, 1).toUpperCase()}</span>
-                        <div>
-                          <strong>{a.email}</strong>
-                          <small>Since {fmtDate(a.created_at)}</small>
-                        </div>
-                        {a.user_id === session.user.id ? (
-                          <span className="pill-ok">You</span>
-                        ) : (
-                          <button
-                            className="icon-btn"
-                            aria-label={`Remove ${a.email}`}
-                            onClick={async () => {
-                              if (!confirm(`Remove ${a.email} as an administrator?`)) return;
-                              const { data, error } = await sb.rpc("mira_admin_remove_admin", { p_user: a.user_id });
-                              if (error || data !== "ok") return alert(error?.message || String(data));
-                              setAdmins((xs) => xs.filter((x) => x.user_id !== a.user_id));
-                            }}
-                          >
-                            <X size={15} />
-                          </button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="set-row" style={{ marginTop: 0, borderTop: 0, paddingTop: 0 }}>
+                    <div>
+                      <strong>Signed in as</strong>
+                      <span>{session.user.email}</span>
+                    </div>
+                    <span className="pill-ok">Administrator</span>
+                  </div>
                   <form
-                    className="add-admin"
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      setAdminMsg("");
-                      const { data, error } = await sb.rpc("mira_admin_add_admin", { p_email: newAdmin });
-                      if (error) return setAdminMsg(error.message);
-                      if (data !== "ok") return setAdminMsg(String(data));
-                      setNewAdmin("");
-                      load();
+                      setPwMsg(null);
+                      const { error } = await sb.auth.updateUser({ password: pw });
+                      setPwMsg(error ? { ok: false, text: error.message } : { ok: true, text: "Password changed." });
+                      if (!error) setPw("");
                     }}
                   >
-                    <input className="inp" type="email" required value={newAdmin} onChange={(e) => setNewAdmin(e.target.value)} placeholder="Email of an existing account" />
-                    <button className="btn-s dark">
-                      <Plus size={14} /> Add administrator
-                    </button>
+                    <label className="lbl">Change password</label>
+                    <div className="add-admin">
+                      <input className="inp" type="password" minLength={8} required value={pw} onChange={(e) => setPw(e.target.value)} placeholder="New password (8+ characters)" autoComplete="new-password" />
+                      <button className="btn-s dark">Update password</button>
+                    </div>
+                    {pwMsg && <p className={pwMsg.ok ? "login-ok" : "login-error"} style={{ marginTop: 10 }}>{pwMsg.text}</p>}
                   </form>
-                  {adminMsg && <p className="login-error">{adminMsg}</p>}
+                  <button className="btn-s" style={{ marginTop: 18 }} onClick={() => sb.auth.signOut()}>
+                    <LogOut size={15} /> Sign out
+                  </button>
                 </section>
               </>
             )}
           </div>
         </main>
       </div>
+
+      {studioRow && (
+        <StudioDetail
+          row={studioRow}
+          onClose={() => setOpenStudio(null)}
+          onSet={(s) => setStudioStatus(studioRow, s)}
+        />
+      )}
+      {instRow && (
+        <InstituteDetail
+          row={instRow}
+          onClose={() => setOpenInst(null)}
+          onSet={(s) => setInstituteStatus(instRow, s)}
+        />
+      )}
     </div>
   );
 }
@@ -818,10 +721,14 @@ export default function AdminPage() {
   const sb = supabaseBrowser();
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [isAdmin, setIsAdmin] = useState<boolean | undefined>(undefined);
+  const [recovery, setRecovery] = useState(false);
 
   useEffect(() => {
     sb.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = sb.auth.onAuthStateChange((_e, s) => setSession(s));
+    const { data } = sb.auth.onAuthStateChange((event, s) => {
+      if (event === "PASSWORD_RECOVERY") setRecovery(true);
+      setSession(s);
+    });
     return () => data.subscription.unsubscribe();
   }, [sb]);
 
@@ -833,17 +740,15 @@ export default function AdminPage() {
     sb.rpc("is_superadmin").then(({ data }) => setIsAdmin(data === true));
   }, [sb, session]);
 
-  const signOut = useCallback(async () => {
-    await sb.auth.signOut();
-  }, [sb]);
-
-  if (session === undefined || (session && isAdmin === undefined)) {
+  if (session === undefined || (session && isAdmin === undefined && !recovery)) {
     return (
       <div className="login">
         <Loader2 className="spin" size={22} />
       </div>
     );
   }
-  if (!session || !isAdmin) return <AdminLogin notAdmin={!!session && isAdmin === false} onSignOut={signOut} />;
-  return <Console session={session} onSignOut={signOut} />;
+  if (!session || recovery || !isAdmin) {
+    return <AdminAuth recovery={recovery && !!session} notAdmin={!!session && isAdmin === false && !recovery} session={session ?? null} onDone={() => setRecovery(false)} />;
+  }
+  return <Console session={session} />;
 }

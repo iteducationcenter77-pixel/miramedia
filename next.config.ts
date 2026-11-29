@@ -15,7 +15,7 @@ const nextConfig: NextConfig = {
           { key: "Service-Worker-Allowed", value: "/institutemanager/" },
         ],
       },
-      { source: "/institutemanager/admin", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+      { source: "/admin", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
       { source: "/institutemanager/verify", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
       {
         source: "/:path*",

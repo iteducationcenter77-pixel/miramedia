@@ -4,8 +4,6 @@ const IM = "/institutemanager";
 // Clean URLs of the Institute Manager, exactly as on its original Vercel project.
 const IM_PAGES: Record<string, string> = {
   [`${IM}/`]: `${IM}/index.html`,
-  [`${IM}/admin`]: `${IM}/admin.html`,
-  [`${IM}/admin/`]: `${IM}/admin.html`,
   [`${IM}/verify`]: `${IM}/verify.html`,
   [`${IM}/verify/`]: `${IM}/verify.html`,
 };
@@ -17,6 +15,10 @@ export function proxy(request: NextRequest) {
   if (pathname === IM || pathname.startsWith(`${IM}/`)) {
     if (pathname === IM) {
       return NextResponse.redirect(new URL(`${IM}/${request.nextUrl.search}`, request.url), 308);
+    }
+    // One admin for everything: the company control centre.
+    if (pathname === `${IM}/admin` || pathname === `${IM}/admin/` || pathname === `${IM}/admin.html`) {
+      return NextResponse.redirect(new URL("/admin", request.url), 308);
     }
     const target = IM_PAGES[pathname];
     if (target) {
