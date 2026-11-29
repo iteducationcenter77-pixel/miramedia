@@ -9,29 +9,13 @@ import { formatMeta, platformMeta, toLocalInput, uid } from "@/lib/studio/meta";
 import { ClientAvatar, Modal, PageHead, PlatformDot } from "@/components/studio/ui";
 import { buildSnapshot } from "@/components/studio/Agent";
 import { MiraWord } from "@/components/brand";
-
-async function fileToDataUrl(file: File, max = 1080): Promise<string> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((res, rej) => {
-      const i = new Image();
-      i.onload = () => res(i);
-      i.onerror = rej;
-      i.src = url;
-    });
-    const scale = Math.min(1, max / Math.max(img.width, img.height));
-    const c = document.createElement("canvas");
-    c.width = Math.round(img.width * scale);
-    c.height = Math.round(img.height * scale);
-    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.82);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
+import { useAuth } from "@/components/studio/Auth";
+import { uploadImage } from "@/lib/studio/upload";
 
 function Composer() {
-  const { state, dispatch, apply } = useStudio();
+  const { state, dispatch, apply, userId } = useStudio();
+  const { session } = useAuth();
+  const [uploading, setUploading] = useState(false);
   const router = useRouter();
   const params = useSearchParams();
   const editId = params.get("id");
@@ -129,7 +113,7 @@ function Composer() {
       const brief = aiBrief.trim() || title || "an engaging post";
       const res = await fetch("/api/agent", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({
           messages: [
             {
@@ -156,11 +140,18 @@ function Composer() {
 
   async function onFiles(files: FileList | null) {
     if (!files) return;
-    for (const f of Array.from(files).slice(0, 10)) {
-      if (!f.type.startsWith("image/")) continue;
-      const url = await fileToDataUrl(f);
-      setMedia((m) => [...m, url]);
-      dispatch({ type: "add_media", item: { id: uid("me"), url, name: f.name, clientId: clientId || null, addedAt: new Date().toISOString() } });
+    setUploading(true);
+    try {
+      for (const f of Array.from(files).slice(0, 10)) {
+        if (!f.type.startsWith("image/")) continue;
+        const url = await uploadImage(f, userId);
+        setMedia((m) => [...m, url]);
+        dispatch({ type: "add_media", item: { id: uid("me"), url, name: f.name, clientId: clientId || null, addedAt: new Date().toISOString() } });
+      }
+    } catch (e) {
+      alert(e instanceof Error ? `Upload failed: ${e.message}` : "Upload failed.");
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -278,8 +269,8 @@ function Composer() {
                 <span>Library</span>
               </button>
               <button className="media-add" onClick={() => fileRef.current?.click()}>
-                <Upload size={18} />
-                <span>Upload</span>
+                {uploading ? <Loader2 size={18} className="spin" /> : <Upload size={18} />}
+                <span>{uploading ? "Uploading" : "Upload"}</span>
               </button>
               <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => onFiles(e.target.files)} />
             </div>

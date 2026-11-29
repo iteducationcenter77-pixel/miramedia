@@ -2,33 +2,15 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { Images, Trash2, Upload } from "lucide-react";
+import { Images, Loader2, Trash2, Upload } from "lucide-react";
+import { removeImage, uploadImage } from "@/lib/studio/upload";
 import { useStudio } from "@/lib/studio/store";
 import { uid } from "@/lib/studio/meta";
 import { Empty, PageHead } from "@/components/studio/ui";
 
-async function shrink(file: File, max = 1080) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((res, rej) => {
-      const i = new Image();
-      i.onload = () => res(i);
-      i.onerror = rej;
-      i.src = url;
-    });
-    const s = Math.min(1, max / Math.max(img.width, img.height));
-    const c = document.createElement("canvas");
-    c.width = Math.round(img.width * s);
-    c.height = Math.round(img.height * s);
-    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.82);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
 export default function LibraryPage() {
-  const { state, dispatch } = useStudio();
+  const { state, dispatch, userId } = useStudio();
+  const [busy, setBusy] = useState(false);
   const [clientId, setClientId] = useState("all");
   const [drag, setDrag] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -37,10 +19,17 @@ export default function LibraryPage() {
 
   async function add(files: FileList | null) {
     if (!files) return;
-    for (const f of Array.from(files)) {
-      if (!f.type.startsWith("image/")) continue;
-      const url = await shrink(f);
-      dispatch({ type: "add_media", item: { id: uid("me"), url, name: f.name, clientId: clientId === "all" ? null : clientId, addedAt: new Date().toISOString() } });
+    setBusy(true);
+    try {
+      for (const f of Array.from(files)) {
+        if (!f.type.startsWith("image/")) continue;
+        const url = await uploadImage(f, userId);
+        dispatch({ type: "add_media", item: { id: uid("me"), url, name: f.name, clientId: clientId === "all" ? null : clientId, addedAt: new Date().toISOString() } });
+      }
+    } catch (e) {
+      alert(e instanceof Error ? `Upload failed: ${e.message}` : "Upload failed.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -81,7 +70,8 @@ export default function LibraryPage() {
         }}
         onClick={() => fileRef.current?.click()}
       >
-        <Upload size={18} /> Drop images here or click to upload — they’re resized to 1080 px for social.
+        {busy ? <Loader2 size={18} className="spin" /> : <Upload size={18} />}
+        {busy ? "Uploading…" : "Drop images here or click to upload — saved securely to your MIRΛ cloud library."}
       </div>
 
       {items.length === 0 ? (
@@ -99,7 +89,11 @@ export default function LibraryPage() {
                 <Link href={`/mirastudio/compose${m.clientId ? `?client=${m.clientId}` : ""}`} className="btn-s sm">
                   Use
                 </Link>
-                <button className="icon-btn sm light" aria-label="Delete" onClick={() => confirm("Delete this file?") && dispatch({ type: "delete_media", id: m.id })}>
+                <button className="icon-btn sm light" aria-label="Delete" onClick={() => {
+                    if (!confirm("Delete this file?")) return;
+                    dispatch({ type: "delete_media", id: m.id });
+                    removeImage(m.url).catch(() => {});
+                  }}>
                   <Trash2 size={14} />
                 </button>
               </div>

@@ -6,6 +6,7 @@ import { useStudio } from "@/lib/studio/store";
 import type { AgentMessage, AgentResponse, StudioAction, StudioState } from "@/lib/studio/types";
 import type { Snapshot } from "@/lib/agent/executor";
 import { fmtDateTime } from "@/lib/studio/meta";
+import { useAuth } from "./Auth";
 
 type ChatItem = AgentMessage & { id: string; steps?: string[]; mode?: AgentResponse["mode"]; notice?: string; error?: boolean };
 
@@ -62,6 +63,7 @@ function describe(a: StudioAction, state: StudioState): string | null {
 
 export function AgentChat({ compact = false, autoFocus = false }: { compact?: boolean; autoFocus?: boolean }) {
   const { state, apply } = useStudio();
+  const { session } = useAuth();
   const [items, setItems] = useState<ChatItem[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -102,13 +104,13 @@ export function AgentChat({ compact = false, autoFocus = false }: { compact?: bo
     try {
       const res = await fetch("/api/agent", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({
           messages: next.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content })),
           snapshot: buildSnapshot(state),
         }),
       });
-      if (res.status === 401) throw new Error("Studio session expired — please log in again.");
+      if (res.status === 401) throw new Error("Your session expired — please sign in again.");
       if (!res.ok) throw new Error("The agent couldn’t respond. Please try again.");
       const data = (await res.json()) as AgentResponse;
       const steps = data.actions.map((a) => describe(a, state)).filter(Boolean) as string[];

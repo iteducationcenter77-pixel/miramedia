@@ -2274,3 +2274,128 @@ a.kpi:hover {
   height: 60vh;
   background: radial-gradient(circle at 50% 40%, rgba(230, 222, 210, 0.5), transparent 40%);
 }
+
+/* Account + saving state */
+.side-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(247, 245, 242, 0.85);
+  text-align: left;
+  width: 100%;
+}
+.side-user:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+.side-user-av {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--sand);
+  color: var(--black);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.side-user-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.side-user-txt b {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-user-txt small {
+  font-size: 11px;
+  color: rgba(247, 245, 242, 0.5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.save-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-3);
+  margin-left: 6px;
+}
+.save-state.saved {
+  color: #1f6b3a;
+}
+.save-state.error {
+  color: #9b1c2e;
+}
+
+/* Auth screens */
+.auth-tabs {
+  align-self: center;
+}
+.auth-form {
+  display: grid;
+  gap: 10px;
+  text-align: left;
+}
+.login-ok {
+  margin: 0;
+  font-size: 13px;
+  color: #1f6b3a;
+  background: rgba(52, 168, 83, 0.1);
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+.link-btn.center {
+  align-self: center;
+}
+.status-pill {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  background: rgba(200, 150, 30, 0.18);
+  color: #7c5a07;
+}
+.status-pill.paused,
+.status-pill.rejected {
+  background: rgba(155, 28, 46, 0.08);
+  color: #9b1c2e;
+}
+.status-note {
+  font-style: italic;
+  color: var(--ink-2) !important;
+  background: var(--ivory);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.status-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.pill-ok {
+  flex-shrink: 0;
+  font-size: 12px !important;
+  font-weight: 600;
+  color: #1f6b3a !important;
+  background: rgba(52, 168, 83, 0.14);
+  padding: 5px 12px;
+  border-radius: 999px;
+}

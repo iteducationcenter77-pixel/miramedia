@@ -1350,3 +1350,39 @@
     font-size: 7.5px !important;
   }
 }
+
+.hp {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.form-note.err {
+  color: #9b1c2e;
+}
+.contact-form.sent {
+  text-align: center;
+  justify-items: center;
+  padding: 56px 36px;
+}
+.contact-form.sent h3 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 28px;
+  margin: 6px 0 0;
+}
+.contact-form.sent p {
+  margin: 0;
+  color: var(--ink-2);
+}
+.sent-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 20px;
+  background: var(--black);
+  color: var(--ivory);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

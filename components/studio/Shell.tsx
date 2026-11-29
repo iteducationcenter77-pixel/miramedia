@@ -4,7 +4,11 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  AlertTriangle,
   BarChart3,
+  Check,
+  Loader2,
+  LogOut,
   CalendarDays,
   Images,
   LayoutGrid,
@@ -18,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { StudioProvider, useStudio } from "@/lib/studio/store";
+import { StudioAuthGate, useAuth } from "./Auth";
 import { MiraWord } from "@/components/brand";
 import { AgentChat } from "./Agent";
 
@@ -38,7 +43,8 @@ function isActive(path: string, href: string) {
 
 function Frame({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const { state, ready, storageWarning } = useStudio();
+  const { state, ready, saveStatus, saveError } = useStudio();
+  const { account, signOut } = useAuth();
   const [agentOpen, setAgentOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const approvals = state.posts.filter((p) => p.status === "needs_approval").length;
@@ -87,9 +93,14 @@ function Frame({ children }: { children: React.ReactNode }) {
             <Settings size={18} strokeWidth={1.7} />
             <span>Settings</span>
           </Link>
-          <a href="/" className="side-site">
-            ← Agency website
-          </a>
+          <button className="side-user" onClick={signOut} title="Sign out">
+            <span className="side-user-av">{(account.full_name || account.email || "?").slice(0, 1).toUpperCase()}</span>
+            <span className="side-user-txt">
+              <b>{account.full_name || account.business_name || "Account"}</b>
+              <small>{account.email}</small>
+            </span>
+            <LogOut size={15} />
+          </button>
         </div>
       </aside>
 
@@ -101,6 +112,21 @@ function Frame({ children }: { children: React.ReactNode }) {
           <div className="top-ws">
             <span className="ws-dot" />
             {state.workspace}
+            <span className={`save-state ${saveStatus}`}>
+              {saveStatus === "saving" ? (
+                <>
+                  <Loader2 size={12} className="spin" /> Saving…
+                </>
+              ) : saveStatus === "saved" ? (
+                <>
+                  <Check size={12} /> Saved
+                </>
+              ) : saveStatus === "error" ? (
+                <>
+                  <AlertTriangle size={12} /> Not saved
+                </>
+              ) : null}
+            </span>
           </div>
           <div className="top-actions">
             {!onAgentPage && (
@@ -115,7 +141,7 @@ function Frame({ children }: { children: React.ReactNode }) {
             </Link>
           </div>
         </header>
-        {storageWarning && <div className="warn-bar">{storageWarning}</div>}
+        {saveError && <div className="warn-bar">Couldn’t save to the cloud: {saveError}. Check your connection — changes on this screen may not be stored.</div>}
         <main className="content">{ready ? children : <div className="page-loader" />}</main>
       </div>
 
@@ -147,10 +173,19 @@ function Frame({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function StudioShell({ children }: { children: React.ReactNode }) {
+function Workspace({ children }: { children: React.ReactNode }) {
+  const { account } = useAuth();
   return (
-    <StudioProvider>
+    <StudioProvider userId={account.id} workspace={account.workspace || "MIRΛ Studio"}>
       <Frame>{children}</Frame>
     </StudioProvider>
+  );
+}
+
+export function StudioShell({ children }: { children: React.ReactNode }) {
+  return (
+    <StudioAuthGate>
+      <Workspace>{children}</Workspace>
+    </StudioAuthGate>
   );
 }

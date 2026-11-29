@@ -4,6 +4,7 @@ import type { AgentMessage, AgentResponse } from "@/lib/studio/types";
 import { Executor, type Snapshot } from "@/lib/agent/executor";
 import { SYSTEM_PROMPT, agentTools, workspaceContext } from "@/lib/agent/tools";
 import { runOffline } from "@/lib/agent/offline";
+import { supabaseAsUser } from "@/lib/supabase";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -16,7 +17,18 @@ function isSnapshot(x: unknown): x is Snapshot {
   return !!s && typeof s.now === "string" && typeof s.tzOffset === "number" && Array.isArray(s.clients) && Array.isArray(s.posts);
 }
 
+/** Only signed-in, approved MIRΛ Studio accounts may use the agent. */
+async function authorised(req: Request) {
+  const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!token) return false;
+  const { data, error } = await supabaseAsUser(token).rpc("mira_account_active");
+  return !error && data === true;
+}
+
 export async function POST(req: Request) {
+  if (!(await authorised(req))) {
+    return NextResponse.json({ error: "Sign in to MIRΛ Studio to use the agent." }, { status: 401 });
+  }
   let body: { messages?: AgentMessage[]; snapshot?: unknown };
   try {
     body = await req.json();

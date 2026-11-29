@@ -16,7 +16,8 @@ import {
 } from "lucide-react";
 import { Lambda, MiraLockup, MiraWord } from "@/components/brand";
 import { ContactForm, Nav, RevealOnScroll } from "@/components/site/client";
-import { packages, pillars, site } from "@/lib/site";
+import { pillars, site } from "@/lib/site";
+import { getSiteContent } from "@/lib/content.server";
 import "./site.css";
 
 const services = [
@@ -93,7 +94,12 @@ function PillarLetter({ letter }: { letter: string }) {
   return letter === "Λ" ? <Lambda className="pillar-lambda" weight={300} /> : <>{letter}</>;
 }
 
-export default function Home() {
+export const revalidate = 60;
+
+export default async function Home() {
+  const c = await getSiteContent();
+  const [line1, ...rest] = c.tagline.split(/(?<=\.)\s+/);
+  const line2 = rest.join(" ");
   return (
     <div className="site" id="top">
       <Nav />
@@ -110,14 +116,16 @@ export default function Home() {
               <span className="dot" /> Digital Marketing Agency · Howly, Assam
             </p>
             <h1 className="display">
-              Market smarter.
-              <br />
-              <span className="display-strong">Reach higher.</span>
+              {line1}
+              {line2 && (
+                <>
+                  <br />
+                  <span className="display-strong">{line2}</span>
+                </>
+              )}
             </h1>
             <p className="lead">
-              <MiraWord weight={600} style={{ fontSize: "0.92em", letterSpacing: "0.1em" }} /> is a premium digital
-              marketing agency for brands that want to be remembered. Four letters, four services — Marketing,
-              Identity, Reach and Analytics — and one clear promise: growth you can see.
+              <MiraWord weight={600} style={{ fontSize: "0.92em", letterSpacing: "0.1em" }} /> {c.heroLead}
             </p>
             <div className="hero-actions">
               <a href="#contact" className="btn btn-dark btn-lg">
@@ -395,7 +403,7 @@ export default function Home() {
             <p className="section-lead">Start where you are. Every plan includes MIRΛ Studio approvals and a monthly report.</p>
           </div>
           <div className="packages">
-            {packages.map((p, i) => (
+            {c.packages.map((p, i) => (
               <article
                 className={`package ${p.featured ? "featured" : ""}`}
                 key={p.name}
@@ -465,29 +473,49 @@ export default function Home() {
               <div>
                 <dt>Email</dt>
                 <dd>
-                  <a href={`mailto:${site.email}`}>{site.email}</a>
+                  <a href={`mailto:${c.email}`}>{c.email}</a>
                 </dd>
               </div>
-              {site.phone && (
+              {c.phone && (
                 <div>
                   <dt>Phone</dt>
                   <dd>
-                    <a href={`tel:${site.phone.replace(/\s/g, "")}`}>{site.phone}</a>
+                    <a href={`tel:${c.phone.replace(/\s/g, "")}`}>{c.phone}</a>
+                  </dd>
+                </div>
+              )}
+              {c.whatsapp && (
+                <div>
+                  <dt>WhatsApp</dt>
+                  <dd>
+                    <a href={`https://wa.me/${c.whatsapp}`} target="_blank" rel="noopener noreferrer">
+                      +{c.whatsapp}
+                    </a>
+                  </dd>
+                </div>
+              )}
+              {c.instagram && (
+                <div>
+                  <dt>Instagram</dt>
+                  <dd>
+                    <a href={`https://instagram.com/${c.instagram}`} target="_blank" rel="noopener noreferrer">
+                      @{c.instagram}
+                    </a>
                   </dd>
                 </div>
               )}
               <div>
                 <dt>Studio</dt>
-                <dd>{site.address}</dd>
+                <dd>{c.address}</dd>
               </div>
               <div>
                 <dt>Founder</dt>
-                <dd>{site.founder}</dd>
+                <dd>{c.founder}</dd>
               </div>
             </dl>
           </div>
           <div data-reveal>
-            <ContactForm />
+            <ContactForm whatsapp={c.whatsapp} />
           </div>
         </div>
       </section>
@@ -498,7 +526,7 @@ export default function Home() {
           <div className="footer-top">
             <div className="footer-brand">
               <MiraLockup dark size={22} />
-              <p>{site.tagline}</p>
+              <p>{c.tagline}</p>
             </div>
             <div className="footer-cols">
               <div>
@@ -512,12 +540,12 @@ export default function Home() {
                 <h4>Studio</h4>
                 <a href="/mirastudio">MIRΛ Studio</a>
                 <a href="/mirastudio/agent">MIRΛ Agent</a>
-                <a href="/mirastudio/calendar">Calendar</a>
+                <a href="/institutemanager/">Institute Manager</a>
               </div>
               <div>
                 <h4>Contact</h4>
-                <a href={`mailto:${site.email}`}>{site.email}</a>
-                <span>{site.address}</span>
+                <a href={`mailto:${c.email}`}>{c.email}</a>
+                <span>{c.address}</span>
               </div>
             </div>
           </div>

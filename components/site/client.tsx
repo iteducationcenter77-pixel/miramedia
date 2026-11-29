@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Menu, X } from "lucide-react";
+import { ArrowUpRight, Check, Menu, X } from "lucide-react";
 import { MiraLockup } from "@/components/brand";
-import { site } from "@/lib/site";
+import { supabaseBrowser } from "@/lib/supabase";
 
 const links = [
   { href: "#method", label: "Method" },
@@ -100,30 +100,49 @@ export function RevealOnScroll() {
   return null;
 }
 
-export function ContactForm() {
-  const [sent, setSent] = useState(false);
-  const [form, setForm] = useState({ name: "", business: "", phone: "", service: "Social media management", message: "" });
+export function ContactForm({ whatsapp = "" }: { whatsapp?: string }) {
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [form, setForm] = useState({ name: "", business: "", phone: "", service: "Social media management", message: "", website: "" });
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const body = [
-      `Name: ${form.name}`,
-      `Business: ${form.business}`,
-      `Phone: ${form.phone}`,
-      `Interested in: ${form.service}`,
-      "",
-      form.message,
-    ].join("\n");
-    const subject = `New project enquiry — ${form.business || form.name}`;
-    if (site.whatsapp) {
-      window.open(`https://wa.me/${site.whatsapp}?text=${encodeURIComponent(`${subject}\n\n${body}`)}`, "_blank");
-    } else {
-      window.location.href = `mailto:${site.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    if (form.website) return; // spam trap
+    setState("sending");
+    const { error } = await supabaseBrowser()
+      .from("mira_leads")
+      .insert({
+        name: form.name.trim().slice(0, 120),
+        business: form.business.trim().slice(0, 160) || null,
+        phone: form.phone.trim().slice(0, 40) || null,
+        service: form.service.slice(0, 80),
+        message: form.message.trim().slice(0, 4000) || null,
+      });
+    if (error) {
+      setState("error");
+      return;
     }
-    setSent(true);
+    setState("sent");
+    if (whatsapp) {
+      const text = `Hi MIRΛ, I'm ${form.name}${form.business ? ` from ${form.business}` : ""}. Interested in: ${form.service}.${form.message ? `
+
+${form.message}` : ""}`;
+      window.open(`https://wa.me/${whatsapp}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+    }
+  }
+
+  if (state === "sent") {
+    return (
+      <div className="contact-form sent">
+        <span className="sent-icon">
+          <Check size={26} />
+        </span>
+        <h3>Thank you, {form.name.split(" ")[0]}.</h3>
+        <p>Your message is with the MIRΛ team. We reply within one working day.</p>
+      </div>
+    );
   }
 
   return (
@@ -131,17 +150,17 @@ export function ContactForm() {
       <div className="field-row">
         <label className="field">
           <span>Your name</span>
-          <input required value={form.name} onChange={set("name")} placeholder="Full name" autoComplete="name" />
+          <input required maxLength={120} value={form.name} onChange={set("name")} placeholder="Full name" autoComplete="name" />
         </label>
         <label className="field">
           <span>Business</span>
-          <input value={form.business} onChange={set("business")} placeholder="Brand or shop name" autoComplete="organization" />
+          <input maxLength={160} value={form.business} onChange={set("business")} placeholder="Brand or shop name" autoComplete="organization" />
         </label>
       </div>
       <div className="field-row">
         <label className="field">
           <span>Phone / WhatsApp</span>
-          <input value={form.phone} onChange={set("phone")} placeholder="+91" inputMode="tel" autoComplete="tel" />
+          <input required maxLength={40} value={form.phone} onChange={set("phone")} placeholder="+91" inputMode="tel" autoComplete="tel" />
         </label>
         <label className="field">
           <span>Interested in</span>
@@ -151,18 +170,25 @@ export function ContactForm() {
             <option>Brand identity design</option>
             <option>Performance ads</option>
             <option>Website & landing page</option>
+            <option>MIRΛ Studio access</option>
+            <option>Institute Manager</option>
             <option>Something else</option>
           </select>
         </label>
       </div>
       <label className="field">
         <span>Tell us about your goals</span>
-        <textarea rows={4} value={form.message} onChange={set("message")} placeholder="What would you like to grow in the next 90 days?" />
+        <textarea rows={4} maxLength={4000} value={form.message} onChange={set("message")} placeholder="What would you like to grow in the next 90 days?" />
       </label>
-      <button className="btn btn-dark btn-lg" type="submit">
-        {sent ? "Opening your message…" : "Send message"} <ArrowUpRight size={17} />
+      <input className="hp" tabIndex={-1} autoComplete="off" value={form.website} onChange={set("website")} aria-hidden="true" />
+      <button className="btn btn-dark btn-lg" type="submit" disabled={state === "sending"}>
+        {state === "sending" ? "Sending…" : "Send message"} <ArrowUpRight size={17} />
       </button>
-      <p className="form-note">We reply within one working day.</p>
+      {state === "error" ? (
+        <p className="form-note err">Couldn’t send right now — please try again in a moment.</p>
+      ) : (
+        <p className="form-note">We reply within one working day.</p>
+      )}
     </form>
   );
 }

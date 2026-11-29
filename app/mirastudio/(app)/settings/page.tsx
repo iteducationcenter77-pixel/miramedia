@@ -6,9 +6,11 @@ import { useStudio } from "@/lib/studio/store";
 import { emptyState, seedState } from "@/lib/studio/seed";
 import type { StudioState } from "@/lib/studio/types";
 import { PageHead } from "@/components/studio/ui";
+import { useAuth } from "@/components/studio/Auth";
 
 export default function SettingsPage() {
   const { state, dispatch } = useStudio();
+  const { account, signOut } = useAuth();
   const [agentMode, setAgentMode] = useState<string>("…");
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -67,7 +69,7 @@ export default function SettingsPage() {
         <div className="set-row">
           <div>
             <strong>Where data is saved</strong>
-            <span>In this browser. Export a backup to move the workspace to another device or teammate.</span>
+            <span>In the MIRΛ cloud (Supabase). Sign in on any device to continue where you left off. Only your account can see this workspace.</span>
           </div>
         </div>
       </section>
@@ -95,15 +97,19 @@ export default function SettingsPage() {
       </section>
 
       <section className="card pad-lg settings">
-        <h2 className="set-h">Session</h2>
-        <button
-          className="btn-s"
-          onClick={async () => {
-            await fetch("/api/studio-login", { method: "DELETE" });
-            window.location.href = "/mirastudio/login";
-          }}
-        >
-          <LogOut size={15} /> Lock studio
+        <h2 className="set-h">Account</h2>
+        <div className="set-row" style={{ marginTop: 0, borderTop: 0, paddingTop: 0 }}>
+          <div>
+            <strong>{account.full_name || account.business_name || account.email}</strong>
+            <span>
+              {account.email}
+              {account.business_name ? ` · ${account.business_name}` : ""}
+            </span>
+          </div>
+          <span className="pill-ok">Verified</span>
+        </div>
+        <button className="btn-s" onClick={signOut}>
+          <LogOut size={15} /> Sign out
         </button>
       </section>
     </div>

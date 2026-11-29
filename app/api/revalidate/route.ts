@@ -1,0 +1,13 @@
+import { revalidatePath } from "next/cache";
+import { NextResponse } from "next/server";
+import { supabaseAsUser } from "@/lib/supabase";
+
+/** Called by MIRΛ Admin after saving website content so the homepage updates immediately. */
+export async function POST(req: Request) {
+  const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!token) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  const { data, error } = await supabaseAsUser(token).rpc("is_superadmin");
+  if (error || data !== true) return NextResponse.json({ error: "Not an administrator" }, { status: 403 });
+  revalidatePath("/");
+  return NextResponse.json({ ok: true });
+}
