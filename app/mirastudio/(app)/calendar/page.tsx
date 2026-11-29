@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useStudio } from "@/lib/studio/store";
 import { formatMeta, fmtTime, sameDay } from "@/lib/studio/meta";
 import { PageHead } from "@/components/studio/ui";
+import { useDialogs } from "@/components/ui/dialogs";
 
 const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -15,7 +16,9 @@ function ymd(d: Date) {
 }
 
 export default function CalendarPage() {
-  const { state } = useStudio();
+  const { state, dispatch } = useStudio();
+  const { toast } = useDialogs();
+  const [dragOver, setDragOver] = useState<string | null>(null);
   const [cursor, setCursor] = useState(() => {
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -82,7 +85,27 @@ export default function CalendarPage() {
           const out = d.getMonth() !== cursor.getMonth();
           const isToday = sameDay(d, today);
           return (
-            <div key={d.toISOString()} className={`cal-cell ${out ? "out" : ""} ${isToday ? "today" : ""}`}>
+            <div
+              key={d.toISOString()}
+              className={`cal-cell ${out ? "out" : ""} ${isToday ? "today" : ""} ${dragOver === ymd(d) ? "drop" : ""}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(ymd(d));
+              }}
+              onDragLeave={() => setDragOver((v) => (v === ymd(d) ? null : v))}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(null);
+                const id = e.dataTransfer.getData("text/mira-post");
+                const post = state.posts.find((p) => p.id === id);
+                if (!post || !post.scheduledAt) return;
+                const old = new Date(post.scheduledAt);
+                const next = new Date(d.getFullYear(), d.getMonth(), d.getDate(), old.getHours(), old.getMinutes());
+                if (next.getTime() < Date.now()) return toast("You can’t move a post into the past.", "err");
+                dispatch({ type: "update_post", id, patch: { scheduledAt: next.toISOString() } });
+                toast(`Moved to ${next.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}`);
+              }}
+            >
               <div className="cal-date">
                 <span>{d.getDate()}</span>
                 <Link href={`/mirastudio/compose?date=${ymd(d)}`} className="cal-add" aria-label="Add post">
@@ -95,6 +118,8 @@ export default function CalendarPage() {
                     href={`/mirastudio/compose?id=${p.id}`}
                     key={p.id}
                     className={`cal-item st-${p.status}`}
+                    draggable={p.status !== "published" && p.status !== "publishing"}
+                    onDragStart={(e) => e.dataTransfer.setData("text/mira-post", p.id)}
                     style={{ borderLeftColor: client(p.clientId)?.color }}
                     title={`${client(p.clientId)?.name} — ${p.title}`}
                   >

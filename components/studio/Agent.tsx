@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Check, Loader2, RotateCcw, Sparkles } from "lucide-react";
 import { useStudio } from "@/lib/studio/store";
-import type { AgentMessage, AgentResponse, StudioAction, StudioState } from "@/lib/studio/types";
+import type { AgentMessage, AgentResponse, SocialAccount, StudioAction, StudioState } from "@/lib/studio/types";
 import type { Snapshot } from "@/lib/agent/executor";
 import { fmtDateTime } from "@/lib/studio/meta";
 import { useAuth } from "./Auth";
@@ -20,7 +20,7 @@ const SUGGESTIONS = [
   "Approve everything for MIRΛ Agency",
 ];
 
-export function buildSnapshot(state: StudioState): Snapshot {
+export function buildSnapshot(state: StudioState, social: SocialAccount[] = []): Snapshot {
   return {
     now: new Date().toISOString(),
     tzOffset: new Date().getTimezoneOffset(),
@@ -30,7 +30,9 @@ export function buildSnapshot(state: StudioState): Snapshot {
       name: c.name,
       industry: c.industry,
       notes: c.notes,
-      accounts: c.accounts.map((a) => ({ platform: a.platform, handle: a.handle, status: a.status })),
+      accounts: social
+        .filter((a) => a.client_id === c.id)
+        .map((a) => ({ platform: a.platform, handle: a.platform === "instagram" && a.username ? `@${a.username}` : a.name || a.username || a.platform, status: a.status })),
     })),
     posts: [...state.posts]
       .sort((a, b) => (b.scheduledAt ?? b.createdAt).localeCompare(a.scheduledAt ?? a.createdAt))
@@ -52,8 +54,6 @@ function describe(a: StudioAction, state: StudioState): string | null {
       return `Deleted “${state.posts.find((p) => p.id === a.id)?.title ?? "post"}”`;
     case "add_client":
       return `Added client ${a.client.name}`;
-    case "connect_account":
-      return `Linked ${a.account.platform} ${a.account.handle}`;
     case "navigate":
       return null;
     default:
@@ -62,7 +62,7 @@ function describe(a: StudioAction, state: StudioState): string | null {
 }
 
 export function AgentChat({ compact = false, autoFocus = false }: { compact?: boolean; autoFocus?: boolean }) {
-  const { state, apply } = useStudio();
+  const { state, apply, social } = useStudio();
   const { session } = useAuth();
   const [items, setItems] = useState<ChatItem[]>([]);
   const [input, setInput] = useState("");
@@ -107,7 +107,7 @@ export function AgentChat({ compact = false, autoFocus = false }: { compact?: bo
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({
           messages: next.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content })),
-          snapshot: buildSnapshot(state),
+          snapshot: buildSnapshot(state, social),
         }),
       });
       if (res.status === 401) throw new Error("Your session expired — please sign in again.");

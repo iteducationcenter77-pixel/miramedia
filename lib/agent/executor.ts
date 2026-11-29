@@ -24,7 +24,7 @@ export interface Snapshot {
   }[];
 }
 
-export const PAGES = ["dashboard", "compose", "calendar", "posts", "clients", "analytics", "library", "agent", "settings"] as const;
+export const PAGES = ["dashboard", "compose", "calendar", "posts", "accounts", "clients", "analytics", "library", "agent", "settings"] as const;
 
 /** "2026-12-05T18:30" in the user's local time → ISO (UTC). */
 export function localToIso(local: string, tzOffset: number): string | null {
@@ -77,7 +77,8 @@ export class Executor {
         case "add_client":
           return this.addClient(input);
         case "connect_account":
-          return this.connectAccount(input);
+          // Accounts are connected with the platform's official sign-in on the Accounts page.
+          return this.navigate({ page: "accounts" });
         case "navigate":
           return this.navigate(input);
         default:
@@ -163,18 +164,6 @@ export class Executor {
     this.actions.push({ type: "add_client", client });
     this.snap.clients.push({ id, name: client.name, industry: client.industry, notes: client.notes, accounts: [] });
     return { ok: true, summary: `Added client ${name}`, data: { client_id: id } };
-  }
-
-  connectAccount(input: Record<string, unknown>): Result {
-    const client = this.findClient(input.client_id);
-    if (!client) return { ok: false, error: `No client matches "${String(input.client_id)}"` };
-    const platform = String(input.platform) as Platform;
-    if (!(PLATFORMS as readonly string[]).includes(platform)) return { ok: false, error: `Unsupported platform ${platform}` };
-    const handle = String(input.handle ?? "").trim() || client.name;
-    const account = { id: uid("ac"), platform, handle, status: "pending" as const, connectedAt: new Date().toISOString() };
-    this.actions.push({ type: "connect_account", clientId: client.id, account });
-    client.accounts = [...client.accounts.filter((a) => a.platform !== platform), { platform, handle, status: "pending" }];
-    return { ok: true, summary: `Linked ${platform} ${handle} to ${client.name} — waiting for the account owner to authorize access` };
   }
 
   navigate(input: Record<string, unknown>): Result {

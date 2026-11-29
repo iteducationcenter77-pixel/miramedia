@@ -15,6 +15,7 @@ import {
   LogOut,
   Mail,
   Menu,
+  Plug,
   RefreshCw,
   Search,
   Trash2,
@@ -38,6 +39,7 @@ import {
   type StudioRow,
 } from "./details";
 import { WebsiteEditor } from "./website";
+import { Integrations } from "./integrations";
 import { DialogProvider, useDialogs } from "@/components/ui/dialogs";
 
 const COMPANY_EMAIL = "miramedia.in@gmail.com";
@@ -53,7 +55,7 @@ interface Lead {
   created_at: string;
 }
 
-type Tab = "overview" | "studio" | "institutes" | "website" | "leads" | "account";
+type Tab = "overview" | "studio" | "institutes" | "integrations" | "website" | "leads" | "account";
 
 /* ───────────── Sign in / first-time setup ───────────── */
 
@@ -331,6 +333,7 @@ function Console({ session }: { session: Session }) {
     { id: "overview", label: "Overview", icon: LayoutGrid },
     { id: "studio", label: "Studio accounts", icon: Users, badge: pendingStudio },
     { id: "institutes", label: "Institutes", icon: Building2, badge: pendingInst },
+    { id: "integrations", label: "Integrations", icon: Plug },
     { id: "leads", label: "Enquiries", icon: Inbox, badge: newLeads },
     { id: "website", label: "Website", icon: Globe },
     { id: "account", label: "Admin account", icon: KeyRound },
@@ -611,6 +614,18 @@ function Console({ session }: { session: Session }) {
                     </div>
                   ))}
                 </div>
+              </>
+            )}
+
+            {tab === "integrations" && (
+              <>
+                <div className="page-head">
+                  <div>
+                    <p className="eyebrow">MIRΛ Studio publishing</p>
+                    <h1>Social media integrations</h1>
+                  </div>
+                </div>
+                <Integrations />
               </>
             )}
 

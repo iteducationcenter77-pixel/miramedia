@@ -2,10 +2,12 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Activity, Client, MediaItem, Post, StudioAction, StudioState } from "./types";
+import type { Activity, Client, MediaItem, Post, SocialAccount, StudioAction, StudioState } from "./types";
 import { emptyState } from "./seed";
 import { uid } from "./meta";
-import { supabaseBrowser } from "@/lib/supabase";
+import { SUPABASE_URL, supabaseBrowser } from "@/lib/supabase";
+
+export const SOCIAL_FN = `${SUPABASE_URL}/functions/v1/mira-social`;
 
 function log(state: StudioState, text: string, by: Activity["by"] = "team"): Activity[] {
   return [{ id: uid("act"), text, by, at: new Date().toISOString() }, ...state.activity].slice(0, 60);
@@ -108,6 +110,11 @@ type Ctx = {
   state: StudioState;
   ready: boolean;
   userId: string;
+  social: SocialAccount[];
+  integrations: { meta: boolean; linkedin: boolean };
+  refreshSocial: () => Promise<void>;
+  connect: (platform: "meta" | "linkedin", clientId: string | null) => Promise<string | null>;
+  publishNow: (postId: string) => Promise<string | null>;
   dispatch: (action: StudioAction, by?: Activity["by"]) => void;
   apply: (actions: StudioAction[], by?: Activity["by"]) => void;
   saveStatus: SaveStatus;
@@ -130,6 +137,63 @@ export function StudioProvider({ userId, workspace, children }: { userId: string
   const stateRef = useRef(state);
   stateRef.current = state;
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const [social, setSocial] = useState<SocialAccount[]>([]);
+  const [integrations, setIntegrations] = useState({ meta: false, linkedin: false });
+
+  const refreshSocial = useCallback(async () => {
+    const [{ data: accs }, { data: ints }] = await Promise.all([
+      sb.from("mira_social_accounts").select("*").eq("owner", userId).order("connected_at", { ascending: true }),
+      sb.rpc("mira_available_integrations"),
+    ]);
+    setSocial((accs as SocialAccount[]) ?? []);
+    const map = { meta: false, linkedin: false };
+    for (const r of (ints as { platform: "meta" | "linkedin"; ready: boolean }[]) ?? []) map[r.platform] = !!r.ready;
+    setIntegrations(map);
+  }, [sb, userId]);
+
+  useEffect(() => {
+    refreshSocial();
+  }, [refreshSocial]);
+
+  // Live updates from the publisher (publishing → published / failed).
+  useEffect(() => {
+    const channel = sb
+      .channel(`mira-posts-${userId}`)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "mira_posts", filter: `owner=eq.${userId}` }, (payload) => {
+        const remote = (payload.new as { data?: Post }).data;
+        if (!remote) return;
+        const cur = stateRef.current;
+        const local = cur.posts.find((p) => p.id === remote.id);
+        if (!local || (local.status === remote.status && JSON.stringify(local.results ?? null) === JSON.stringify(remote.results ?? null))) return;
+        const next = { ...cur, posts: cur.posts.map((p) => (p.id === remote.id ? { ...local, status: remote.status, results: remote.results, publishedAt: remote.publishedAt } : p)) };
+        stateRef.current = next;
+        rawDispatch({ action: { type: "replace_state", state: next }, by: "team" });
+      })
+      .subscribe();
+    return () => {
+      sb.removeChannel(channel);
+    };
+  }, [sb, userId]);
+
+  const authHeader = useCallback(async () => {
+    const { data } = await sb.auth.getSession();
+    return { Authorization: `Bearer ${data.session?.access_token ?? ""}`, "Content-Type": "application/json" };
+  }, [sb]);
+
+  const connect = useCallback(
+    async (platform: "meta" | "linkedin", clientId: string | null) => {
+      try {
+        const res = await fetch(`${SOCIAL_FN}/start`, { method: "POST", headers: await authHeader(), body: JSON.stringify({ platform, clientId }) });
+        const j = await res.json();
+        if (!res.ok || !j.url) return j.error || "Couldn’t start the connection.";
+        window.location.href = j.url;
+        return null;
+      } catch {
+        return "Couldn’t reach the connection service. Check your internet and try again.";
+      }
+    },
+    [authHeader],
+  );
 
   // Load the workspace from Supabase.
   useEffect(() => {
@@ -222,9 +286,32 @@ export function StudioProvider({ userId, workspace, children }: { userId: string
     [dispatch],
   );
 
+  const publishNow = useCallback(
+    async (postId: string) => {
+      await queue.current; // make sure the latest edits are saved first
+      try {
+        const res = await fetch(`${SOCIAL_FN}/publish`, { method: "POST", headers: await authHeader(), body: JSON.stringify({ postId }) });
+        const j = await res.json();
+        if (!res.ok) return j.error || "Publishing failed.";
+        const cur = stateRef.current;
+        const next = { ...cur, posts: cur.posts.map((p) => (p.id === postId ? { ...p, status: j.status, results: j.results, publishedAt: j.status === "published" ? new Date().toISOString() : null } : p)) };
+        stateRef.current = next;
+        rawDispatch({ action: { type: "replace_state", state: next }, by: "team" });
+        if (j.status === "failed") {
+          const first = Object.values(j.results as Record<string, { error?: string }>)[0];
+          return first?.error || "Publishing failed.";
+        }
+        return null;
+      } catch {
+        return "Couldn’t reach the publishing service. Check your internet and try again.";
+      }
+    },
+    [authHeader],
+  );
+
   const value = useMemo(
-    () => ({ state, ready, userId, dispatch, apply, saveStatus, saveError }),
-    [state, ready, userId, dispatch, apply, saveStatus, saveError],
+    () => ({ state, ready, userId, dispatch, apply, saveStatus, saveError, social, integrations, refreshSocial, connect, publishNow }),
+    [state, ready, userId, dispatch, apply, saveStatus, saveError, social, integrations, refreshSocial, connect, publishNow],
   );
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;
 }

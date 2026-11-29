@@ -200,16 +200,11 @@ export function runOffline(message: string, s: Snapshot): { reply: string; actio
     return { reply: r.ok ? `${r.summary}. Want me to link their Instagram or plan their first week?` : r.error, actions: ex.actions };
   }
 
-  // Connect account
-  if (/\b(connect|link|attach)\b/.test(t)) {
-    const client = findClient(t, s);
-    const platforms = detectPlatforms(t);
-    const handle = /(@[\w.]+)/.exec(raw)?.[1];
-    if (!client) return { reply: "Which client should I link the account to?", actions: [] };
-    if (!platforms.length) return { reply: `Which platform for ${client.name} — Instagram, Facebook, LinkedIn or YouTube?`, actions: [] };
-    for (const p of platforms) ex.run("connect_account", { client_id: client.id, platform: p, handle: handle ?? client.name });
+  // Connect account → the Accounts page (official platform sign-in)
+  if (/(connect|link|attach)/.test(t)) {
+    ex.run("navigate", { page: "accounts" });
     return {
-      reply: `Linked ${platforms.map((p) => platformMeta[p].label).join(" & ")} to ${client.name}. It shows as pending until the account owner approves access on the Clients page.`,
+      reply: "Opening Accounts. Pick the brand, click Connect and sign in with Facebook or LinkedIn — your Pages and Instagram accounts appear here, ready for publishing.",
       actions: ex.actions,
     };
   }
@@ -217,7 +212,7 @@ export function runOffline(message: string, s: Snapshot): { reply: string; actio
   // Navigation
   const nav = /\b(open|show|go to|take me to)\b.*\b(calendar|analytics|clients?|library|media|settings|posts?|queue|dashboard|compose|composer)\b/.exec(t);
   if (nav && !/\b(create|make|write|schedule|plan)\b/.test(t)) {
-    const map: Record<string, string> = { client: "clients", clients: "clients", media: "library", library: "library", post: "posts", posts: "posts", queue: "posts", composer: "compose" };
+    const map: Record<string, string> = { client: "clients", clients: "clients", brand: "clients", brands: "clients", account: "accounts", media: "library", library: "library", post: "posts", posts: "posts", queue: "posts", composer: "compose" };
     const page = map[nav[2]] ?? nav[2];
     ex.run("navigate", { page });
     return { reply: `Opening ${page}.`, actions: ex.actions };

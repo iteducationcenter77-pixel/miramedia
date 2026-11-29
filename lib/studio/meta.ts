@@ -22,7 +22,9 @@ export const statusMeta: Record<PostStatus, { label: string; color: string; bg: 
   draft: { label: "Draft", color: "#4a4845", bg: "#efe9e0" },
   needs_approval: { label: "Needs approval", color: "#7c5a07", bg: "rgba(200,150,30,.18)" },
   scheduled: { label: "Scheduled", color: "#1e5f80", bg: "rgba(124,195,230,.25)" },
+  publishing: { label: "Publishing…", color: "#4338ca", bg: "rgba(79,70,229,.12)" },
   published: { label: "Published", color: "#1f6b3a", bg: "rgba(52,168,83,.14)" },
+  failed: { label: "Failed", color: "#9b1c2e", bg: "rgba(155,28,46,.1)" },
 };
 
 export const clientColors = ["#6B1E2E", "#E8641E", "#C8961E", "#7CC3E6", "#2B2B2B", "#8C6E54", "#4F6D5A", "#6E5A8C"];

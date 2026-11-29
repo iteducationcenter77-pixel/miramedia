@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { Images, Loader2, Trash2, Upload } from "lucide-react";
-import { removeImage, uploadImage } from "@/lib/studio/upload";
+import { isVideoUrl, removeImage, uploadImage } from "@/lib/studio/upload";
 import { useDialogs } from "@/components/ui/dialogs";
 import { useStudio } from "@/lib/studio/store";
 import { uid } from "@/lib/studio/meta";
@@ -24,7 +24,7 @@ export default function LibraryPage() {
     setBusy(true);
     try {
       for (const f of Array.from(files)) {
-        if (!f.type.startsWith("image/")) continue;
+        if (!f.type.startsWith("image/") && !f.type.startsWith("video/")) continue;
         const url = await uploadImage(f, userId);
         dispatch({ type: "add_media", item: { id: uid("me"), url, name: f.name, clientId: clientId === "all" ? null : clientId, addedAt: new Date().toISOString() } });
       }
@@ -53,7 +53,7 @@ export default function LibraryPage() {
             <button className="btn-s dark" onClick={() => fileRef.current?.click()}>
               <Upload size={15} /> Upload
             </button>
-            <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => add(e.target.files)} />
+            <input ref={fileRef} type="file" accept="image/*,video/mp4,video/quicktime,video/webm" multiple hidden onChange={(e) => add(e.target.files)} />
           </>
         }
       />
@@ -73,7 +73,7 @@ export default function LibraryPage() {
         onClick={() => fileRef.current?.click()}
       >
         {busy ? <Loader2 size={18} className="spin" /> : <Upload size={18} />}
-        {busy ? "Uploading…" : "Drop images here or click to upload — saved securely to your MIRΛ cloud library."}
+        {busy ? "Uploading…" : "Drop photos or videos here, or click to upload. Saved securely to your MIRΛ cloud library."}
       </div>
 
       {items.length === 0 ? (
@@ -82,7 +82,7 @@ export default function LibraryPage() {
         <div className="lib-grid">
           {items.map((m) => (
             <figure key={m.id} className="lib-item">
-              <img src={m.url} alt={m.name} loading="lazy" />
+              {isVideoUrl(m.url) ? <video src={m.url} muted playsInline preload="metadata" /> : <img src={m.url} alt={m.name} loading="lazy" />}
               <figcaption>
                 <span title={m.name}>{m.name}</span>
                 <small>{cname(m.clientId)}</small>

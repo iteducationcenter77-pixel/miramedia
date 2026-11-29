@@ -96,6 +96,9 @@ interface StudioData {
   clients: Client[];
   posts: { id: string; clientId: string; title: string; format: Format; status: PostStatus; scheduledAt: string | null; platforms: Platform[]; createdBy: string; media: string[] }[];
   media: number;
+  social: { id: string; client_id: string | null; platform: "facebook" | "instagram" | "linkedin"; name: string | null; username: string | null; avatar_url: string | null; status: string }[];
+  published: number;
+  failed: number;
   activity: { id: string; text: string; by: string; at: string }[];
 }
 
@@ -166,16 +169,16 @@ export function StudioDetail({ row, onClose, onSet }: { row: StudioRow; onClose:
               <span>Brands</span>
             </div>
             <div>
+              <b>{(data.social ?? []).filter((a) => a.status === "connected").length}</b>
+              <span>Connected social accounts</span>
+            </div>
+            <div>
               <b>{byStatus("scheduled")}</b>
               <span>Scheduled</span>
             </div>
             <div>
-              <b>{byStatus("needs_approval") + byStatus("draft")}</b>
-              <span>Drafts & approvals</span>
-            </div>
-            <div>
-              <b>{byStatus("published")}</b>
-              <span>Published</span>
+              <b>{data.published ?? 0}</b>
+              <span>Published{data.failed ? ` · ${data.failed} failed` : ""}</span>
             </div>
           </div>
 
@@ -194,11 +197,13 @@ export function StudioDetail({ row, onClose, onSet }: { row: StudioRow; onClose:
                     <small>{c.industry}</small>
                   </div>
                   <span className="pf-stack">
-                    {c.accounts.map((a) => (
-                      <span key={a.id} className="pf-dot" title={`${platformMeta[a.platform]?.label} ${a.handle} · ${a.status}`} style={{ width: 20, height: 20, background: platformMeta[a.platform]?.color, fontSize: 8 }}>
-                        {platformMeta[a.platform]?.short}
-                      </span>
-                    ))}
+                    {(data.social ?? [])
+                      .filter((a) => a.client_id === c.id)
+                      .map((a) => (
+                        <span key={a.id} className="pf-dot" title={`${platformMeta[a.platform]?.label} · ${a.username ? "@" + a.username : a.name} · ${a.status}`} style={{ width: 20, height: 20, background: platformMeta[a.platform]?.color, fontSize: 8 }}>
+                          {platformMeta[a.platform]?.short}
+                        </span>
+                      ))}
                   </span>
                 </li>
               ))}

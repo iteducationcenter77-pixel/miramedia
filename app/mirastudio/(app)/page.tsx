@@ -13,7 +13,7 @@ function greeting() {
 }
 
 export default function Dashboard() {
-  const { state, ready, dispatch } = useStudio();
+  const { state, ready, dispatch, social } = useStudio();
   const now = Date.now();
   const week = now + 7 * 86_400_000;
   const upcoming = state.posts
@@ -22,14 +22,14 @@ export default function Dashboard() {
   const approvals = state.posts.filter((p) => p.status === "needs_approval");
   const drafts = state.posts.filter((p) => p.status === "draft");
   const thisWeek = upcoming.filter((p) => +new Date(p.scheduledAt!) <= week);
-  const accounts = state.clients.flatMap((c) => c.accounts);
+  const accounts = social.filter((a) => a.status === "connected");
   const client = (id: string) => state.clients.find((c) => c.id === id);
 
   const kpis = [
     { label: "Going out this week", value: thisWeek.length, icon: CalendarClock, href: "/mirastudio/calendar" },
     { label: "Waiting for approval", value: approvals.length, icon: CheckCircle2, href: "/mirastudio/posts?status=needs_approval" },
     { label: "Drafts in progress", value: drafts.length, icon: FileEdit, href: "/mirastudio/posts?status=draft" },
-    { label: "Linked accounts", value: accounts.length, icon: Link2, href: "/mirastudio/clients" },
+    { label: "Connected accounts", value: accounts.length, icon: Link2, href: "/mirastudio/accounts" },
   ];
 
   return (
@@ -135,7 +135,7 @@ export default function Dashboard() {
 
         <section className="card">
           <div className="card-head">
-            <h2>Clients</h2>
+            <h2>Brands</h2>
             <Link href="/mirastudio/clients" className="link-btn">
               Manage <ArrowRight size={13} />
             </Link>
@@ -150,7 +150,7 @@ export default function Dashboard() {
                     <strong>{c.name}</strong>
                     <span>{c.industry}</span>
                   </div>
-                  <PlatformStack platforms={c.accounts.map((a) => a.platform)} size={18} />
+                  <PlatformStack platforms={social.filter((a) => a.client_id === c.id).map((a) => a.platform)} size={18} />
                   <em>{count} upcoming</em>
                 </li>
               );

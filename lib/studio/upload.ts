@@ -26,10 +26,14 @@ async function shrink(file: File, max = 1600): Promise<Blob> {
   }
 }
 
-/** Resizes an image and stores it in Supabase Storage under the user's own folder. Returns its public URL. */
+export const isVideoUrl = (u: string) => /\.(mp4|mov|m4v|webm)(\?|$)/i.test(u);
+
+/** Resizes an image (videos are kept as they are) and stores it in Supabase Storage under the user's own folder. Returns its public URL. */
 export async function uploadImage(file: File, userId: string): Promise<string> {
-  const blob = await shrink(file);
-  const ext = blob.type === "image/gif" ? "gif" : "jpg";
+  const video = file.type.startsWith("video/");
+  if (video && file.size > 50 * 1024 * 1024) throw new Error("Videos can be up to 50 MB.");
+  const blob = video ? file : await shrink(file);
+  const ext = video ? (file.type === "video/quicktime" ? "mov" : file.type === "video/webm" ? "webm" : "mp4") : blob.type === "image/gif" ? "gif" : "jpg";
   const path = `${userId}/${uid("img")}.${ext}`;
   const sb = supabaseBrowser();
   const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: false });

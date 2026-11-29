@@ -4,7 +4,7 @@ export type Platform = (typeof PLATFORMS)[number];
 export const FORMATS = ["post", "reel", "story", "carousel", "video"] as const;
 export type Format = (typeof FORMATS)[number];
 
-export const STATUSES = ["draft", "needs_approval", "scheduled", "published"] as const;
+export const STATUSES = ["draft", "needs_approval", "scheduled", "publishing", "published", "failed"] as const;
 export type PostStatus = (typeof STATUSES)[number];
 
 export interface Account {
@@ -39,6 +39,33 @@ export interface Post {
   createdBy: "team" | "agent";
   createdAt: string;
   updatedAt: string;
+  /** Connected social account ids to publish to (MIRΛ Studio → Accounts). */
+  targets?: string[];
+  /** Filled in by the publisher, per account id. */
+  results?: Record<string, PublishResult>;
+  publishedAt?: string | null;
+}
+
+export interface PublishResult {
+  platform?: string;
+  name?: string;
+  status: "published" | "failed";
+  url?: string;
+  error?: string;
+  at?: string;
+}
+
+export interface SocialAccount {
+  id: string;
+  client_id: string | null;
+  platform: "facebook" | "instagram" | "linkedin";
+  external_id: string;
+  name: string | null;
+  username: string | null;
+  avatar_url: string | null;
+  status: "connected" | "expired" | "error";
+  error: string | null;
+  connected_at: string;
 }
 
 export interface MediaItem {

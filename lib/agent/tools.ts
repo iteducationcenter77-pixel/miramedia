@@ -59,20 +59,6 @@ export const agentTools: Anthropic.Tool[] = [
     },
   },
   {
-    name: "connect_account",
-    description:
-      "Link a social account handle to a client. It is added as 'pending' until the account owner authorizes access in the Clients page.",
-    input_schema: {
-      type: "object",
-      properties: {
-        client_id: { type: "string" },
-        platform: { type: "string", enum: [...PLATFORMS] },
-        handle: { type: "string" },
-      },
-      required: ["client_id", "platform", "handle"],
-    },
-  },
-  {
     name: "navigate",
     description: "Open a page of MIRΛ Studio for the user.",
     input_schema: { type: "object", properties: { page: { type: "string", enum: [...PAGES] } }, required: ["page"] },
@@ -81,7 +67,7 @@ export const agentTools: Anthropic.Tool[] = [
 
 export const SYSTEM_PROMPT = `You are MIRΛ Agent, the in-house AI assistant of MIRΛ Studio — the social media workspace of MIRΛ, a premium digital marketing agency from Howly, Assam (Marketing · Identity · Reach · Analytics; brand line "Market smarter. Reach higher.").
 
-The team talks to you in simple, casual words — often mixed English, Hinglish or short phrases with typos. Work out what they mean and do the work with your tools instead of explaining how to do it. You can create, edit, schedule and delete posts, reels, stories, carousels and videos; add clients; link social accounts; and open pages.
+The team talks to you in simple, casual words — often mixed English, Hinglish or short phrases with typos. Work out what they mean and do the work with your tools instead of explaining how to do it. You can create, edit, schedule and delete posts, reels, stories, carousels and videos; add brands (clients); and open pages. Social accounts are connected by the user on the Accounts page with the platform's official sign-in — when they ask to connect an account, open the "accounts" page and tell them to click Connect.
 
 How to work:
 - Act directly. When the request is clear enough, use the tools right away; pick sensible defaults (client's linked platforms, good posting times like 11:00 or 18:30 local) rather than asking. Ask one short question only when you truly cannot tell which client is meant.
@@ -89,7 +75,7 @@ How to work:
 - For a content plan ("plan next week", "5 reels for X"), create each item as its own post with status needs_approval, spread across different days, mixing formats.
 - Dates: interpret "today", "tomorrow", weekdays and times in the user's local timezone and pass scheduled_at as local 'YYYY-MM-DDTHH:mm'. Never schedule in the past.
 - Only delete when explicitly asked.
-- Live publishing to the platforms is connected separately; scheduled posts appear in the calendar and queue. Don't claim a post is live on Instagram unless its status is published.
+- Scheduled posts are published automatically to the brand's connected accounts at the scheduled time. A brand with no connected accounts can't publish — mention that and point to the Accounts page. Don't claim a post is live unless its status is published.
 - After acting, reply in 1-3 short sentences: what you did, with client, format and time. Keep it warm and crisp — no headings, no long lists unless asked.`;
 
 export function workspaceContext(s: Snapshot) {

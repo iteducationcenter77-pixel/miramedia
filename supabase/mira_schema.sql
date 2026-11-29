@@ -255,3 +255,16 @@ as $$
 $$;
 revoke all on function public.mira_admin_account_data(uuid) from public, anon;
 grant execute on function public.mira_admin_account_data(uuid) to authenticated;
+
+-- ─── Social publishing (migrations mira_social_publishing, mira_publish_scheduler) ───
+-- Tables: mira_social_accounts (connected Facebook Pages / Instagram / LinkedIn, per brand),
+--         mira_social_tokens (access tokens, server-only), mira_oauth_states (connect flow),
+--         mira_publish_log (every publish attempt), mira_integrations (platform app IDs; app
+--         secrets live in Vault as mira_secret_<platform>).
+-- Functions: mira_admin_integrations / mira_admin_save_integration (MIRΛ Admin),
+--            mira_available_integrations (Studio), mira_server_* (service role only).
+-- Edge Function: supabase/functions/mira-social (connect, publish now, scheduled run).
+-- Scheduler: pg_cron job "mira-publish-due" runs public.mira_cron_tick() every minute; it calls
+--            the Edge Function only when a scheduled post is due, authenticated with the Vault
+--            secret mira_cron_secret.
+-- Storage: bucket mira-media accepts images and videos up to 50 MB.

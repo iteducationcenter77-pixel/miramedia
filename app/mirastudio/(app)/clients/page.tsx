@@ -2,20 +2,18 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Info, Link2, Plus, Trash2, Users } from "lucide-react";
+import { Link2, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { useStudio } from "@/lib/studio/store";
 import { useDialogs } from "@/components/ui/dialogs";
-import { PLATFORMS, type Platform } from "@/lib/studio/types";
-import { clientColors, platformMeta, uid } from "@/lib/studio/meta";
-import { ClientAvatar, Empty, Modal, PageHead, PlatformDot } from "@/components/studio/ui";
+import { clientColors, uid } from "@/lib/studio/meta";
+import { ClientAvatar, Empty, Modal, PageHead } from "@/components/studio/ui";
+import { AccountAvatar, accountLabel } from "@/components/studio/social";
 
-export default function ClientsPage() {
-  const { state, dispatch } = useStudio();
+export default function BrandsPage() {
+  const { state, dispatch, social } = useStudio();
   const { confirm, toast } = useDialogs();
   const [addOpen, setAddOpen] = useState(false);
-  const [linkFor, setLinkFor] = useState<string | null>(null);
   const [form, setForm] = useState({ name: "", industry: "", notes: "" });
-  const [link, setLink] = useState<{ platform: Platform; handle: string }>({ platform: "instagram", handle: "" });
   const [editing, setEditing] = useState<string | null>(null);
 
   function addClient(e: React.FormEvent) {
@@ -33,20 +31,9 @@ export default function ClientsPage() {
         createdAt: new Date().toISOString(),
       },
     });
+    toast(`${form.name.trim()} added — now connect its accounts`);
     setForm({ name: "", industry: "", notes: "" });
     setAddOpen(false);
-  }
-
-  function linkAccount(e: React.FormEvent) {
-    e.preventDefault();
-    if (!linkFor || !link.handle.trim()) return;
-    dispatch({
-      type: "connect_account",
-      clientId: linkFor,
-      account: { id: uid("ac"), platform: link.platform, handle: link.handle.trim(), status: "pending", connectedAt: new Date().toISOString() },
-    });
-    setLink({ platform: "instagram", handle: "" });
-    setLinkFor(null);
   }
 
   const now = Date.now();
@@ -54,32 +41,23 @@ export default function ClientsPage() {
   return (
     <div className="page">
       <PageHead
-        eyebrow="Clients & accounts"
-        title="Every brand, one workspace"
+        eyebrow="Brands"
+        title="Every brand you manage"
         actions={
           <button className="btn-s dark" onClick={() => setAddOpen(true)}>
-            <Plus size={15} /> Add client
+            <Plus size={15} /> Add brand
           </button>
         }
       />
 
-      <div className="info-bar">
-        <Info size={16} />
-        <p>
-          Link each client’s social accounts here. An account stays <b>pending</b> until its owner grants MIRΛ access through the
-          platform’s official business login (Meta Business Suite, LinkedIn Page admin, YouTube Studio). Mark it <b>connected</b> once
-          access is granted.
-        </p>
-      </div>
-
       {state.clients.length === 0 ? (
         <Empty
           icon={<Users size={22} />}
-          title="No clients yet"
-          text="Add your first client to start planning their content."
+          title="No brands yet"
+          text="Add the first brand you manage — your own business or a client’s."
           action={
             <button className="btn-s dark" onClick={() => setAddOpen(true)}>
-              Add client
+              Add brand
             </button>
           }
         />
@@ -87,7 +65,9 @@ export default function ClientsPage() {
         <div className="client-grid">
           {state.clients.map((c) => {
             const posts = state.posts.filter((p) => p.clientId === c.id);
-            const upcoming = posts.filter((p) => p.scheduledAt && +new Date(p.scheduledAt) > now).length;
+            const upcoming = posts.filter((p) => p.scheduledAt && +new Date(p.scheduledAt) > now && p.status === "scheduled").length;
+            const published = posts.filter((p) => p.status === "published").length;
+            const accounts = social.filter((a) => a.client_id === c.id);
             return (
               <article className="client-card" key={c.id}>
                 <div className="cc-top">
@@ -105,15 +85,18 @@ export default function ClientsPage() {
                         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
                       />
                     ) : (
-                      <h3 onDoubleClick={() => setEditing(c.id)}>{c.name}</h3>
+                      <h3>{c.name}</h3>
                     )}
                     <span>{c.industry}</span>
                   </div>
+                  <button className="icon-btn" aria-label={`Rename ${c.name}`} onClick={() => setEditing(c.id)}>
+                    <Pencil size={15} />
+                  </button>
                   <button
                     className="icon-btn"
                     aria-label={`Remove ${c.name}`}
                     onClick={async () => {
-                      if (await confirm({ title: `Remove ${c.name}?`, body: "This removes the brand and all of its posts from your workspace. It can’t be undone.", confirmLabel: "Remove brand", danger: true })) {
+                      if (await confirm({ title: `Remove ${c.name}?`, body: "This removes the brand and all of its posts from your workspace. Connected accounts stay on the Accounts page.", confirmLabel: "Remove brand", danger: true })) {
                         dispatch({ type: "delete_client", id: c.id });
                         toast(`${c.name} removed`);
                       }
@@ -125,54 +108,41 @@ export default function ClientsPage() {
 
                 <div className="cc-stats">
                   <div>
-                    <strong>{posts.length}</strong>
-                    <span>Total posts</span>
-                  </div>
-                  <div>
                     <strong>{upcoming}</strong>
-                    <span>Upcoming</span>
+                    <span>Scheduled</span>
                   </div>
                   <div>
-                    <strong>{c.accounts.length}</strong>
+                    <strong>{published}</strong>
+                    <span>Published</span>
+                  </div>
+                  <div>
+                    <strong>{accounts.length}</strong>
                     <span>Accounts</span>
                   </div>
                 </div>
 
-                <ul className="acc-list">
-                  {c.accounts.map((a) => (
-                    <li key={a.id}>
-                      <PlatformDot platform={a.platform} size={26} />
-                      <div>
-                        <strong>{platformMeta[a.platform].label}</strong>
-                        <span>{a.handle}</span>
-                      </div>
-                      <button
-                        className={`acc-status ${a.status}`}
-                        title={a.status === "pending" ? "Mark as connected once access is granted" : "Mark as pending"}
-                        onClick={() =>
-                          dispatch({
-                            type: "connect_account",
-                            clientId: c.id,
-                            account: { ...a, status: a.status === "pending" ? "connected" : "pending" },
-                          })
-                        }
-                      >
-                        {a.status === "connected" ? "Connected" : "Pending"}
-                      </button>
-                      <button
-                        className="icon-btn sm"
-                        aria-label="Disconnect"
-                        onClick={async () => {
-                          if (await confirm({ title: `Remove ${a.handle}?`, body: "Scheduled posts for this account won’t be published there any more.", confirmLabel: "Remove", danger: true })) {
-                            dispatch({ type: "disconnect_account", clientId: c.id, accountId: a.id });
-                          }
-                        }}
-                      >
-                        ×
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                {accounts.length === 0 ? (
+                  <Link className="no-acc compact" href={`/mirastudio/accounts?client=${c.id}`}>
+                    <Link2 size={16} />
+                    <div>
+                      <strong>Connect social accounts</strong>
+                      <span>Facebook Page, Instagram or LinkedIn</span>
+                    </div>
+                  </Link>
+                ) : (
+                  <ul className="acc-list">
+                    {accounts.map((a) => (
+                      <li key={a.id}>
+                        <AccountAvatar acc={a} size={28} />
+                        <div>
+                          <strong>{accountLabel(a)}</strong>
+                          <span>{a.platform === "facebook" ? "Facebook Page" : a.platform === "instagram" ? "Instagram" : "LinkedIn"}</span>
+                        </div>
+                        <span className={`acc-state ${a.status}`}>{a.status === "connected" ? "Live" : "Reconnect"}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
 
                 <label className="lbl small">Brand notes for the agent</label>
                 <textarea
@@ -180,15 +150,20 @@ export default function ClientsPage() {
                   rows={2}
                   defaultValue={c.notes}
                   placeholder="Tone, audience, products, offers…"
-                  onBlur={(e) => e.target.value !== c.notes && dispatch({ type: "update_client", id: c.id, patch: { notes: e.target.value } })}
+                  onBlur={(e) => {
+                    if (e.target.value !== c.notes) {
+                      dispatch({ type: "update_client", id: c.id, patch: { notes: e.target.value } });
+                      toast("Brand notes saved");
+                    }
+                  }}
                 />
 
                 <div className="cc-actions">
-                  <button className="btn-s" onClick={() => setLinkFor(c.id)}>
-                    <Link2 size={14} /> Link account
-                  </button>
+                  <Link className="btn-s" href={`/mirastudio/accounts?client=${c.id}`}>
+                    <Link2 size={14} /> Accounts
+                  </Link>
                   <Link className="btn-s dark" href={`/mirastudio/compose?client=${c.id}`}>
-                    <Plus size={14} /> Post
+                    <Plus size={14} /> New post
                   </Link>
                 </div>
               </article>
@@ -197,11 +172,11 @@ export default function ClientsPage() {
         </div>
       )}
 
-      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add client">
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add a brand">
         <form className="form-stack" onSubmit={addClient}>
           <label className="lbl">Brand name</label>
           <input className="inp" autoFocus required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Green Leaf Bakery" />
-          <label className="lbl">Industry</label>
+          <label className="lbl">What they do</label>
           <input className="inp" value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} placeholder="e.g. Home bakery, Guwahati" />
           <label className="lbl">Brand notes</label>
           <textarea className="inp" rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Tone of voice, audience, hero products, current offers…" />
@@ -209,33 +184,7 @@ export default function ClientsPage() {
             <button type="button" className="btn-s" onClick={() => setAddOpen(false)}>
               Cancel
             </button>
-            <button className="btn-s dark">Add client</button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal open={!!linkFor} onClose={() => setLinkFor(null)} title="Link a social account">
-        <form className="form-stack" onSubmit={linkAccount}>
-          <label className="lbl">Platform</label>
-          <div className="pf-grid">
-            {PLATFORMS.map((p) => (
-              <button type="button" key={p} className={link.platform === p ? "on" : ""} onClick={() => setLink({ ...link, platform: p })}>
-                <PlatformDot platform={p} size={24} />
-                {platformMeta[p].label}
-              </button>
-            ))}
-          </div>
-          <label className="lbl">Handle or page name</label>
-          <input className="inp" required value={link.handle} onChange={(e) => setLink({ ...link, handle: e.target.value })} placeholder="@brandname" />
-          <p className="muted small">
-            Next step: ask the account owner to add MIRΛ as a partner/admin in the platform’s business settings, then mark the account
-            connected.
-          </p>
-          <div className="modal-foot">
-            <button type="button" className="btn-s" onClick={() => setLinkFor(null)}>
-              Cancel
-            </button>
-            <button className="btn-s dark">Link account</button>
+            <button className="btn-s dark">Add brand</button>
           </div>
         </form>
       </Modal>

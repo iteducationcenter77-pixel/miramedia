@@ -3,7 +3,7 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2, Copy, ListChecks, Pencil, Trash2 } from "lucide-react";
+import { CheckCircle2, Copy, ListChecks, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useStudio } from "@/lib/studio/store";
 import { useDialogs } from "@/components/ui/dialogs";
 import { STATUSES, type PostStatus } from "@/lib/studio/types";
@@ -12,7 +12,7 @@ import { ClientAvatar, Empty, FormatBadge, PageHead, PlatformStack, StatusBadge 
 
 function PostsList() {
   const { state, dispatch } = useStudio();
-  const { confirm } = useDialogs();
+  const { confirm, toast } = useDialogs();
   const params = useSearchParams();
   const [status, setStatus] = useState<PostStatus | "all">((params.get("status") as PostStatus) ?? "all");
   const [clientId, setClientId] = useState("all");
@@ -78,6 +78,19 @@ function PostsList() {
                   <span className="sep">·</span>
                   <span>{fmtDateTime(p.scheduledAt)}</span>
                   {p.createdBy === "agent" && <span className="by-agent">by Agent</span>}
+                  {p.results &&
+                    Object.values(p.results).map((r, i) =>
+                      r.status === "published" && r.url ? (
+                        <a key={i} className="live-link" href={r.url} target="_blank" rel="noopener noreferrer">
+                          View on {r.platform === "facebook" ? "Facebook" : r.platform === "instagram" ? "Instagram" : r.platform === "linkedin" ? "LinkedIn" : "platform"} ↗
+                        </a>
+                      ) : r.status === "failed" ? (
+                        <span key={i} className="fail-note" title={r.error}>
+                          {r.name ? `${r.name}: ` : ""}
+                          {r.error}
+                        </span>
+                      ) : null,
+                    )}
                 </div>
               </div>
               <div className="pr-badges">
@@ -86,6 +99,17 @@ function PostsList() {
                 <PlatformStack platforms={p.platforms} size={20} />
               </div>
               <div className="pr-actions">
+                {p.status === "failed" && (
+                  <button
+                    className="btn-s"
+                    onClick={() => {
+                      dispatch({ type: "update_post", id: p.id, patch: { status: "scheduled", scheduledAt: new Date().toISOString(), results: undefined } });
+                      toast("Retrying — it will publish within a minute", "info");
+                    }}
+                  >
+                    <RotateCcw size={14} /> Retry
+                  </button>
+                )}
                 {p.status === "needs_approval" && (
                   <button
                     className="btn-s"
