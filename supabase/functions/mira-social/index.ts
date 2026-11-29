@@ -4,6 +4,11 @@
 //   GET  /mira-social/callback/meta|linkedin                    (platform)     → stores accounts, back to Studio
 //   POST /mira-social/publish          { postId }               (Studio user)  → publishes one post now
 //   POST /mira-social/run              x-mira-cron: <secret>    (scheduler)    → publishes every post that is due
+//   POST /mira-social/zernio/connect   { platform, clientId, mode } (Studio)  → connect URL, or a 7-day link for the client
+//   GET  /mira-social/zernio/callback                           (Zernio)       → saves the brand's accounts, back to Studio
+//   POST /mira-social/zernio/sync | /zernio/disconnect          (Studio user)
+//   POST /mira-social/zernio/webhook                            (Zernio, signed)
+//   POST /mira-social/zernio/setup                              (MIRΛ Admin)   → branded connect screen + webhook
 //
 // Access tokens never leave the database/server. App credentials come from MIRΛ Admin → Integrations (Vault).
 
@@ -37,7 +42,7 @@ const json = (body: unknown, status = 200) =>
 const back = (q: Record<string, string>) =>
   Response.redirect(`${SITE}/mirastudio/accounts?${new URLSearchParams(q).toString()}`, 302);
 
-type Platform = "facebook" | "instagram" | "linkedin";
+type Platform = "facebook" | "instagram" | "linkedin" | "youtube" | "tiktok" | "x" | "threads" | "gbp" | "pinterest" | "bluesky";
 interface Account {
   id: string;
   owner: string;
@@ -317,30 +322,339 @@ async function toLinkedIn(acc: Account, token: string, text: string, media: stri
   return { id: urn, permalink: urn ? `https://www.linkedin.com/feed/update/${urn}` : "" };
 }
 
-async function publishPost(row: PostRow) {
-  const post = row.data as {
-    clientId?: string;
-    platforms?: string[];
-    targets?: string[];
-    caption?: string;
-    hashtags?: string[];
-    media?: string[];
-    format?: string;
-  };
-  const text = [post.caption || "", (post.hashtags || []).join(" ")].filter(Boolean).join("\n\n").trim();
-  const media = (post.media || []).map(absolute);
+/* ───────────── Zernio (16 platforms, client connect links) ───────────── */
 
-  let q = db.from("mira_social_accounts").select("id, owner, client_id, platform, external_id, name, username").eq("owner", row.owner).eq("status", "connected");
+const ZAPI = "https://zernio.com/api/v1";
+const TO_ZERNIO: Record<string, string> = {
+  instagram: "instagram",
+  facebook: "facebook",
+  linkedin: "linkedin",
+  youtube: "youtube",
+  tiktok: "tiktok",
+  x: "twitter",
+  threads: "threads",
+  gbp: "googlebusiness",
+  pinterest: "pinterest",
+  bluesky: "bluesky",
+};
+const FROM_ZERNIO: Record<string, string> = Object.fromEntries(Object.entries(TO_ZERNIO).map(([k, v]) => [v, k]));
+
+async function zernioKey() {
+  const { data } = await db.rpc("mira_server_integration", { p_platform: "zernio" });
+  const row = (data as { app_secret: string | null; enabled: boolean }[] | null)?.[0];
+  if (!row || !row.enabled || !row.app_secret) return null;
+  return row.app_secret;
+}
+
+async function zapi(path: string, init: RequestInit & { json?: unknown } = {}) {
+  const key = await zernioKey();
+  if (!key) throw new Error("Zernio isn’t switched on yet. MIRΛ is setting it up.");
+  const res = await fetch(`${ZAPI}${path}`, {
+    method: init.method || (init.json ? "POST" : "GET"),
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...(init.headers || {}) },
+    body: init.json !== undefined ? JSON.stringify(init.json) : init.body,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = body?.error?.message || body?.error || body?.message || `Zernio error ${res.status}`;
+    const e = new Error(typeof msg === "string" ? msg : JSON.stringify(msg)) as Error & { status?: number; body?: unknown };
+    e.status = res.status;
+    e.body = body;
+    throw e;
+  }
+  return { status: res.status, body };
+}
+
+// deno-lint-ignore no-explicit-any
+const pick = (o: any, ...keys: string[]) => keys.map((k) => k.split(".").reduce((v, p) => (v == null ? v : v[p]), o)).find((v) => v != null && v !== "");
+
+async function ensureProfile(owner: string, clientId: string) {
+  const { data: existing } = await db.from("mira_brand_profiles").select("profile_id").eq("owner", owner).eq("client_id", clientId).maybeSingle();
+  if (existing) return existing.profile_id as string;
+  const [{ data: brand }, { data: acc }] = await Promise.all([
+    db.from("mira_clients").select("data").eq("owner", owner).eq("id", clientId).maybeSingle(),
+    db.from("mira_accounts").select("business_name, email").eq("id", owner).maybeSingle(),
+  ]);
+  const brandName = (brand?.data as { name?: string } | undefined)?.name || "Brand";
+  const externalId = `${owner}:${clientId}`;
+  let profileId: string | undefined;
+  try {
+    const { body } = await zapi("/profiles", {
+      json: { name: `${brandName} · ${clientId.slice(-5)}`, externalId, description: `MIRΛ Studio — ${acc?.business_name || acc?.email || owner}` },
+    });
+    profileId = pick(body, "profile._id", "profile.id", "_id");
+  } catch (e) {
+    const { body } = await zapi(`/profiles?externalId=${encodeURIComponent(externalId)}`);
+    profileId = pick(body, "profiles.0._id", "profiles.0.id");
+    if (!profileId) throw e;
+  }
+  if (!profileId) throw new Error("Zernio didn’t return a profile.");
+  await db.from("mira_brand_profiles").upsert({ owner, client_id: clientId, profile_id: profileId });
+  return profileId;
+}
+
+// deno-lint-ignore no-explicit-any
+async function saveZernioAccount(owner: string, clientId: string | null, a: any) {
+  const zid = pick(a, "_id", "id", "accountId") as string;
+  const platform = FROM_ZERNIO[String(a.platform)] || "";
+  if (!zid || !platform) return null;
+  const row = {
+    owner,
+    client_id: clientId,
+    platform,
+    provider: "zernio",
+    external_id: zid,
+    name: (pick(a, "displayName", "name", "username") as string) ?? null,
+    username: ((pick(a, "username") as string) || "").replace(/^@/, "") || null,
+    avatar_url: (pick(a, "profilePicture", "profilePictureUrl", "avatarUrl", "avatar", "picture", "metadata.profilePicture") as string) ?? null,
+    status: a.isActive === false ? "expired" : "connected",
+    error: a.isActive === false ? "Please reconnect this account." : null,
+    connected_at: new Date().toISOString(),
+  };
+  const { data, error } = await db.from("mira_social_accounts").upsert(row, { onConflict: "owner,platform,external_id" }).select("id").single();
+  if (error) throw error;
+  return data.id as string;
+}
+
+async function syncProfile(owner: string, clientId: string, profileId: string) {
+  const { body } = await zapi(`/accounts?profileId=${encodeURIComponent(profileId)}&limit=500`);
+  const list = (pick(body, "accounts") as unknown[]) || [];
+  const seen: string[] = [];
+  for (const a of list) {
+    const id = await saveZernioAccount(owner, clientId, a);
+    if (id) seen.push(id);
+  }
+  // Accounts that vanished from Zernio need reconnecting.
+  const { data: local } = await db.from("mira_social_accounts").select("id").eq("owner", owner).eq("client_id", clientId).eq("provider", "zernio");
+  const gone = (local ?? []).map((r) => r.id as string).filter((id) => !seen.includes(id));
+  if (gone.length) await db.from("mira_social_accounts").update({ status: "expired", error: "Disconnected — please reconnect." }).in("id", gone);
+  return seen.length;
+}
+
+async function zernioConnect(req: Request) {
+  const user = await signedInUser(req);
+  if (!user) return json({ error: "Sign in to an approved MIRΛ Studio account first." }, 401);
+  const { platform, clientId, mode } = await req.json().catch(() => ({}));
+  const zp = TO_ZERNIO[String(platform)];
+  if (!zp) return json({ error: "Unknown platform" }, 400);
+  if (!clientId) return json({ error: "Choose a brand first." }, 400);
+  const profileId = await ensureProfile(user.id, String(clientId));
+
+  if (mode === "link") {
+    const payload: Record<string, unknown> = { profileId, platform: zp, expiresInDays: 7 };
+    const { body } = await zapi("/platform-invites", { json: payload });
+    const link = pick(body, "inviteUrl", "url", "link", "invite.url", "invite.inviteUrl", "platformInvite.url", "data.url") as string | undefined;
+    if (!link) return json({ error: "Zernio didn’t return a link.", raw: body }, 502);
+    return json({ url: link, expiresInDays: 7 });
+  }
+
+  const state = crypto.randomUUID();
+  await db.from("mira_oauth_states").insert({ state, owner: user.id, platform: `zernio:${platform}`, client_id: clientId });
+  const qs = new URLSearchParams({
+    profileId,
+    redirect_url: `${FN_URL}/zernio/callback?s=${state}`,
+    welcome: "true",
+    brandName: "MIRΛ Studio",
+    logoUrl: `${SITE}/brand/app-icon-1024.png`,
+    primaryColor: "#000000",
+  });
+  const { body } = await zapi(`/connect/${zp}?${qs}`);
+  if (body.alreadyConnected && body.accountId) {
+    await syncProfile(user.id, String(clientId), profileId);
+    return json({ url: `${SITE}/mirastudio/accounts?connected=zernio&count=1` });
+  }
+  const authUrl = pick(body, "authUrl", "url") as string | undefined;
+  if (!authUrl) return json({ error: "Zernio didn’t return a connect link." }, 502);
+  return json({ url: authUrl });
+}
+
+async function zernioCallback(url: URL) {
+  const stateId = url.searchParams.get("s") || "";
+  const { data: st } = await db.from("mira_oauth_states").select("*").eq("state", stateId).maybeSingle();
+  if (stateId) await db.from("mira_oauth_states").delete().eq("state", stateId);
+  if (!st || !String(st.platform).startsWith("zernio:") || Date.now() - new Date(st.created_at).getTime() > 60 * 60_000) {
+    return back({ error: "The connection link expired. Please try again." });
+  }
+  const err = url.searchParams.get("error") || url.searchParams.get("error_description");
+  if (err) return back({ error: err });
+  try {
+    const profileId = await ensureProfile(st.owner, st.client_id);
+    const n = await syncProfile(st.owner, st.client_id, profileId);
+    return back({ connected: "zernio", count: String(Math.max(1, n)) });
+  } catch (e) {
+    return back({ error: e instanceof Error ? e.message : "Connection failed." });
+  }
+}
+
+async function zernioSync(req: Request) {
+  const user = await signedInUser(req);
+  if (!user) return json({ error: "Sign in first." }, 401);
+  const { data: rows } = await db.from("mira_brand_profiles").select("client_id, profile_id").eq("owner", user.id);
+  let total = 0;
+  for (const r of rows ?? []) total += await syncProfile(user.id, r.client_id, r.profile_id);
+  return json({ accounts: total });
+}
+
+async function zernioDisconnect(req: Request) {
+  const user = await signedInUser(req);
+  if (!user) return json({ error: "Sign in first." }, 401);
+  const { accountId } = await req.json().catch(() => ({}));
+  const { data: acc } = await db.from("mira_social_accounts").select("id, provider, external_id").eq("id", String(accountId || "")).eq("owner", user.id).maybeSingle();
+  if (!acc) return json({ error: "Account not found." }, 404);
+  if (acc.provider === "zernio") {
+    try {
+      await zapi(`/accounts/${encodeURIComponent(acc.external_id)}`, { method: "DELETE" });
+    } catch (e) {
+      if ((e as { status?: number }).status !== 404) throw e;
+    }
+  }
+  await db.from("mira_social_accounts").delete().eq("id", acc.id);
+  return json({ ok: true });
+}
+
+async function hmacHex(secret: string, body: string) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+  return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function zernioWebhook(req: Request) {
+  const raw = await req.text();
+  const { data: secret } = await db.rpc("mira_server_webhook_secret");
+  const sig = req.headers.get("x-zernio-signature") || req.headers.get("x-late-signature") || "";
+  if (!secret || sig !== (await hmacHex(String(secret), raw))) return json({ error: "Invalid signature" }, 400);
+  const evt = JSON.parse(raw);
+  const profileId = pick(evt, "account.profileId", "profiles.0.id") as string | undefined;
+  if (profileId && (evt.event === "account.connected" || evt.event === "account.disconnected")) {
+    const { data: map } = await db.from("mira_brand_profiles").select("owner, client_id").eq("profile_id", profileId).maybeSingle();
+    if (map) {
+      if (evt.event === "account.connected") await syncProfile(map.owner, map.client_id, profileId);
+      else {
+        const zid = pick(evt, "account.accountId", "account._id", "account.id") as string;
+        if (zid) await db.from("mira_social_accounts").update({ status: "expired", error: "Disconnected — please reconnect." }).eq("owner", map.owner).eq("external_id", zid);
+      }
+    }
+  }
+  return json({ ok: true });
+}
+
+async function zernioSetup(req: Request) {
+  const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  const { data } = await db.auth.getUser(token);
+  if (!data.user) return json({ error: "Sign in to MIRΛ Admin." }, 401);
+  const { data: isAdmin } = await db.rpc("mira_server_is_admin", { p_user: data.user.id });
+  if (isAdmin !== true) return json({ error: "Administrators only." }, 403);
+
+  const steps: string[] = [];
+  const me = await zapi("/profiles?limit=1");
+  steps.push(`API key works (${(pick(me.body, "profiles") as unknown[] | undefined)?.length ?? 0}+ profiles visible)`);
+  try {
+    await zapi("/connect/welcome-screen", {
+      method: "PUT",
+      json: { showByDefault: true, brandName: "MIRΛ Studio", logoUrl: `${SITE}/brand/app-icon-1024.png`, theme: { primaryColor: "#000000", cornerRadius: 12 } },
+    });
+    steps.push("Branded connect screen: MIRΛ Studio");
+  } catch (e) {
+    steps.push(`Branded connect screen skipped (${(e as Error).message})`);
+  }
+  const hook = `${FN_URL}/zernio/webhook`;
+  let exists = false;
+  try {
+    const { body } = await zapi("/webhooks/settings");
+    const list = (pick(body, "webhooks", "settings", "data") as { url?: string }[] | undefined) || (Array.isArray(body) ? body : []);
+    exists = list.some((w) => w?.url === hook);
+  } catch {
+    /* listing is optional */
+  }
+  if (!exists) {
+    const { data: secret } = await db.rpc("mira_server_webhook_secret");
+    await zapi("/webhooks/settings", { json: { name: "mira-studio", url: hook, events: ["account.connected", "account.disconnected"], secret } });
+    steps.push("Webhook registered for account connect / disconnect");
+  } else steps.push("Webhook already registered");
+  return json({ ok: true, steps });
+}
+
+// deno-lint-ignore no-explicit-any
+async function toZernio(accs: Account[], post: any, text: string, media: string[]) {
+  const format = String(post.format || "post");
+  const platforms = accs.map((a) => {
+    const entry: Record<string, unknown> = { platform: TO_ZERNIO[a.platform], accountId: a.external_id };
+    const psd: Record<string, unknown> = {};
+    if (format === "story" && (a.platform === "instagram" || a.platform === "facebook")) psd.contentType = "story";
+    if (format === "reel" && a.platform === "facebook") psd.contentType = "reel";
+    if (a.platform === "youtube") {
+      psd.title = String(post.title || text.split("\n")[0] || "New video").slice(0, 100);
+      psd.visibility = "public";
+    }
+    if (Object.keys(psd).length) entry.platformSpecificData = psd;
+    return entry;
+  });
+  const body: Record<string, unknown> = { content: text, platforms, publishNow: true };
+  if (media.length) body.mediaItems = media.map((u) => ({ type: isVideo(u) ? "video" : "image", url: u }));
+  if (accs.some((a) => a.platform === "tiktok")) {
+    body.tiktokSettings = {
+      privacy_level: "PUBLIC_TO_EVERYONE",
+      allow_comment: true,
+      allow_duet: true,
+      allow_stitch: true,
+      content_preview_confirmed: true,
+      express_consent_given: true,
+    };
+  }
+  const { body: res } = await zapi("/posts", { json: body, headers: { "Idempotency-Key": crypto.randomUUID() } });
+  // deno-lint-ignore no-explicit-any
+  const out = ((pick(res, "post.platforms") as any[]) || []).map((p: any, i: number) => ({
+    accountId: String(pick(p, "accountId._id", "accountId.id", "accountId") ?? accs[i]?.external_id ?? ""),
+    status: String(p.status || ""),
+    url: (pick(p, "platformPostUrl", "url") as string) || "",
+    error: (pick(p, "errorMessage", "error") as string) || "",
+    id: (pick(p, "platformPostId", "_id") as string) || "",
+  }));
+  return out;
+}
+
+async function publishPost(row: PostRow) {
+  // deno-lint-ignore no-explicit-any
+  const post = row.data as any;
+  const text = [post.caption || "", (post.hashtags || []).join(" ")].filter(Boolean).join("\n\n").trim();
+  const media = ((post.media || []) as string[]).map(absolute);
+
+  let q = db.from("mira_social_accounts").select("id, owner, client_id, platform, provider, external_id, name, username").eq("owner", row.owner).eq("status", "connected");
   if (post.targets && post.targets.length) q = q.in("id", post.targets);
   else q = q.eq("client_id", post.clientId || "").in("platform", post.platforms || []);
   const { data: accounts } = await q;
+  const all = (accounts ?? []) as (Account & { provider: string })[];
 
   const results: Record<string, unknown> = {};
   let ok = 0;
-  if (!accounts || accounts.length === 0) {
-    results.none = { status: "failed", error: "No connected social account was chosen for this post. Connect an account and pick it in the composer.", at: new Date().toISOString() };
+  const now = () => new Date().toISOString();
+  const record = async (acc: Account, r: { status: "published" | "failed"; url?: string; error?: string; id?: string }) => {
+    results[acc.id] = { platform: acc.platform, name: acc.username ? (acc.platform === "instagram" ? `@${acc.username}` : acc.name || acc.username) : acc.name, status: r.status, url: r.url, error: r.error, at: now() };
+    if (r.status === "published") ok++;
+    await db.from("mira_publish_log").insert({ owner: row.owner, post_id: row.id, account_id: acc.id, platform: acc.platform, status: r.status, external_post_id: r.id || null, permalink: r.url || null, error: r.error || null });
+  };
+
+  if (all.length === 0) {
+    results.none = { status: "failed", error: "No connected social account was chosen for this post. Connect an account and pick it in the composer.", at: now() };
   }
-  for (const acc of (accounts ?? []) as Account[]) {
+
+  // Zernio accounts: one request publishes to all of them.
+  const viaZernio = all.filter((a) => a.provider === "zernio");
+  if (viaZernio.length) {
+    try {
+      const out = await toZernio(viaZernio, post, text, media);
+      for (const acc of viaZernio) {
+        const r = out.find((o) => o.accountId === acc.external_id) || out[viaZernio.indexOf(acc)];
+        if (r && (r.status === "published" || (r.url && r.status !== "failed"))) await record(acc, { status: "published", url: r.url, id: r.id });
+        else await record(acc, { status: "failed", error: r?.error || "The platform didn’t accept this post." });
+      }
+    } catch (e) {
+      for (const acc of viaZernio) await record(acc, { status: "failed", error: (e as Error).message });
+    }
+  }
+
+  // Directly connected Facebook / Instagram / LinkedIn accounts.
+  for (const acc of all.filter((a) => a.provider !== "zernio")) {
     const { data: tok } = await db.from("mira_social_tokens").select("access_token").eq("account_id", acc.id).maybeSingle();
     try {
       if (!tok) throw new Error("This account needs to be reconnected.");
@@ -350,22 +664,19 @@ async function publishPost(row: PostRow) {
           : acc.platform === "instagram"
             ? await toInstagram(acc, tok.access_token, text, media, post.format || "post")
             : await toLinkedIn(acc, tok.access_token, text, media);
-      ok++;
-      results[acc.id] = { platform: acc.platform, name: acc.name || acc.username, status: "published", url: r.permalink, at: new Date().toISOString() };
-      await db.from("mira_publish_log").insert({ owner: row.owner, post_id: row.id, account_id: acc.id, platform: acc.platform, status: "published", external_post_id: r.id, permalink: r.permalink });
+      await record(acc, { status: "published", url: r.permalink, id: r.id });
     } catch (e) {
       const err = e as Error & { code?: number };
-      results[acc.id] = { platform: acc.platform, name: acc.name || acc.username, status: "failed", error: err.message, at: new Date().toISOString() };
-      await db.from("mira_publish_log").insert({ owner: row.owner, post_id: row.id, account_id: acc.id, platform: acc.platform, status: "failed", error: err.message });
+      await record(acc, { status: "failed", error: err.message });
       if (err.code === 190) await db.from("mira_social_accounts").update({ status: "expired", error: "Please reconnect this account." }).eq("id", acc.id);
     }
   }
 
   // Merge into the latest version of the post (the user may have edited other fields meanwhile).
   const { data: cur } = await db.from("mira_posts").select("data").eq("owner", row.owner).eq("id", row.id).maybeSingle();
-  const now = new Date().toISOString();
-  const next = { ...(cur?.data ?? row.data), status: ok > 0 ? "published" : "failed", results, publishedAt: ok > 0 ? now : null, updatedAt: now };
-  await db.from("mira_posts").update({ data: next, updated_at: now }).eq("owner", row.owner).eq("id", row.id);
+  const t = now();
+  const next = { ...(cur?.data ?? row.data), status: ok > 0 ? "published" : "failed", results, publishedAt: ok > 0 ? t : null, updatedAt: t };
+  await db.from("mira_posts").update({ data: next, updated_at: t }).eq("owner", row.owner).eq("id", row.id);
   return { status: next.status, results };
 }
 
@@ -380,6 +691,12 @@ Deno.serve(async (req) => {
     if (req.method === "POST" && path === "/start") return await start(req);
     if (req.method === "GET" && path === "/callback/meta") return await callback("meta", url);
     if (req.method === "GET" && path === "/callback/linkedin") return await callback("linkedin", url);
+    if (req.method === "POST" && path === "/zernio/connect") return await zernioConnect(req);
+    if (req.method === "GET" && path === "/zernio/callback") return await zernioCallback(url);
+    if (req.method === "POST" && path === "/zernio/sync") return await zernioSync(req);
+    if (req.method === "POST" && path === "/zernio/disconnect") return await zernioDisconnect(req);
+    if (req.method === "POST" && path === "/zernio/webhook") return await zernioWebhook(req);
+    if (req.method === "POST" && path === "/zernio/setup") return await zernioSetup(req);
 
     if (req.method === "POST" && path === "/publish") {
       const user = await signedInUser(req);
