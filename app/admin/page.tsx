@@ -19,7 +19,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { supabaseBrowser } from "@/lib/supabase";
+import { supabaseAdmin as supabaseBrowser } from "@/lib/supabase";
 import { defaultContent, normalizeContent, type SiteContent } from "@/lib/site";
 import { MiraWord } from "@/components/brand";
 import {

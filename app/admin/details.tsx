@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Check, Loader2, X } from "lucide-react";
-import { supabaseBrowser } from "@/lib/supabase";
+import { supabaseAdmin as supabaseBrowser } from "@/lib/supabase";
 import { formatMeta, platformMeta, statusMeta } from "@/lib/studio/meta";
 import type { Client, Format, Platform, PostStatus } from "@/lib/studio/types";
 import { addMonths, makeLogic, monthOf, thisMonth, type ImData } from "./institute";

@@ -31,8 +31,7 @@ create policy "Update own Studio account" on public.mira_accounts for update to 
 create or replace function public.mira_account_active()
 returns boolean language sql stable security definer set search_path = ''
 as $$
-  select exists (select 1 from public.mira_accounts where id = auth.uid() and status = 'approved')
-      or exists (select 1 from public.app_superadmins where user_id = auth.uid());
+  select exists (select 1 from public.mira_accounts where id = auth.uid() and status = 'approved');
 $$;
 
 -- ─── Studio data (same owner + jsonb pattern as the Institute Manager) ───────
@@ -69,17 +68,16 @@ begin
 end;
 $$;
 
--- Existing users (e.g. an institute account or an administrator) can ask for Studio access.
+-- Existing users (e.g. an institute account) can ask for Studio access. Always starts as pending:
+-- every Studio account needs approval in MIRΛ Admin, administrators included.
 create or replace function public.mira_request_access(p_business text default null, p_name text default null, p_phone text default null)
 returns text language plpgsql security definer set search_path = ''
 as $$
 declare uid uuid := auth.uid(); st text;
 begin
   if uid is null then raise exception 'Not signed in' using errcode = '42501'; end if;
-  insert into public.mira_accounts (id, email, full_name, business_name, phone, status, status_changed_at)
-  select uid, u.email, nullif(trim(p_name), ''), nullif(trim(p_business), ''), nullif(trim(p_phone), ''),
-         case when exists (select 1 from public.app_superadmins where user_id = uid) then 'approved' else 'pending' end,
-         now()
+  insert into public.mira_accounts (id, email, full_name, business_name, phone, status)
+  select uid, u.email, nullif(trim(p_name), ''), nullif(trim(p_business), ''), nullif(trim(p_phone), ''), 'pending'
   from auth.users u where u.id = uid
   on conflict (id) do nothing;
   select status into st from public.mira_accounts where id = uid;
