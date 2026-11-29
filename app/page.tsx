@@ -151,7 +151,11 @@ export default async function Home() {
               <img src="/brand/emblem.webp" alt="" className="hero-emblem" width={720} height={571} />
               <div className="hero-card-foot">
                 <MiraWord weight={400} style={{ fontSize: 34, letterSpacing: "0.2em" }} />
-                <span>Marketing · Identity · Reach · Analytics</span>
+                <span className="footer-legal">
+              <a href="/privacy">Privacy</a>
+              <a href="/terms">Terms</a>
+              <a href="/data-deletion">Data deletion</a>
+            </span>
               </div>
             </div>
             <div className="float-card fc-1">
@@ -556,7 +560,11 @@ export default async function Home() {
             <span>
               © {new Date().getFullYear()} {site.legalName}. {site.formerly}.
             </span>
-            <span>Marketing · Identity · Reach · Analytics</span>
+            <span className="footer-legal">
+              <a href="/privacy">Privacy</a>
+              <a href="/terms">Terms</a>
+              <a href="/data-deletion">Data deletion</a>
+            </span>
           </div>
         </div>
       </footer>
