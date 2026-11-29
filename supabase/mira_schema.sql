@@ -268,3 +268,9 @@ grant execute on function public.mira_admin_account_data(uuid) to authenticated;
 --            the Edge Function only when a scheduled post is due, authenticated with the Vault
 --            secret mira_cron_secret.
 -- Storage: bucket mira-media accepts images and videos up to 50 MB.
+
+-- ───────────── Blog (migration "mira_blog") ─────────────
+-- Table mira_blog (slug, title, excerpt, content markdown, cover_url, cover_alt, category, tags, author,
+-- status draft|published, featured, seo_title, seo_description, published_at). Anyone reads published,
+-- already-due posts; only the MIRΛ admin (is_superadmin) writes. Trigger mira_blog_touch sets updated_at
+-- and fills published_at on publish. Public storage bucket "mira-blog" (images, 10 MB) — admin-only writes.

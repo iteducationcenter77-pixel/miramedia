@@ -6,11 +6,12 @@ import { MiraLockup } from "@/components/brand";
 import { supabaseBrowser } from "@/lib/supabase";
 
 const links = [
-  { href: "#method", label: "Method" },
-  { href: "#services", label: "Services" },
-  { href: "#studio", label: "Studio" },
-  { href: "#packages", label: "Packages" },
-  { href: "#contact", label: "Contact" },
+  { href: "/#method", label: "Method" },
+  { href: "/#services", label: "Services" },
+  { href: "/#studio", label: "Studio" },
+  { href: "/#packages", label: "Packages" },
+  { href: "/blog", label: "Blog" },
+  { href: "/#contact", label: "Contact" },
 ];
 
 export function Nav() {
@@ -31,7 +32,7 @@ export function Nav() {
   return (
     <header className={`nav ${scrolled ? "is-scrolled" : ""} ${open ? "is-open" : ""}`}>
       <div className="nav-inner">
-        <a href="#top" className="nav-logo" aria-label="MIRΛ home">
+        <a href="/" className="nav-logo" aria-label="MIRΛ home">
           <MiraLockup size={19} sub="Digital Marketing Agency" />
         </a>
         <nav className="nav-links" aria-label="Primary">
@@ -45,7 +46,7 @@ export function Nav() {
           <a href="/mirastudio" className="btn btn-ghost btn-sm">
             Studio login
           </a>
-          <a href="#contact" className="btn btn-dark btn-sm">
+          <a href="/#contact" className="btn btn-dark btn-sm">
             Start a project <ArrowUpRight size={15} />
           </a>
         </div>
@@ -67,7 +68,7 @@ export function Nav() {
         <a href="/mirastudio" onClick={() => setOpen(false)}>
           MIRΛ Studio
         </a>
-        <a href="#contact" className="btn btn-dark" onClick={() => setOpen(false)}>
+        <a href="/#contact" className="btn btn-dark" onClick={() => setOpen(false)}>
           Start a project <ArrowUpRight size={16} />
         </a>
       </div>

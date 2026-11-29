@@ -15,6 +15,7 @@ import {
   LogOut,
   Mail,
   Menu,
+  Newspaper,
   Plug,
   RefreshCw,
   Search,
@@ -40,6 +41,7 @@ import {
 } from "./details";
 import { WebsiteEditor } from "./website";
 import { Integrations } from "./integrations";
+import { BlogAdmin } from "./blog";
 import { DialogProvider, useDialogs } from "@/components/ui/dialogs";
 
 const COMPANY_EMAIL = "miramedia.in@gmail.com";
@@ -55,7 +57,7 @@ interface Lead {
   created_at: string;
 }
 
-type Tab = "overview" | "studio" | "institutes" | "integrations" | "website" | "leads" | "account";
+type Tab = "overview" | "studio" | "institutes" | "integrations" | "website" | "blog" | "leads" | "account";
 
 /* ───────────── Sign in / first-time setup ───────────── */
 
@@ -336,6 +338,7 @@ function Console({ session }: { session: Session }) {
     { id: "integrations", label: "Integrations", icon: Plug },
     { id: "leads", label: "Enquiries", icon: Inbox, badge: newLeads },
     { id: "website", label: "Website", icon: Globe },
+    { id: "blog", label: "Blog", icon: Newspaper },
     { id: "account", label: "Admin account", icon: KeyRound },
   ];
 
@@ -692,6 +695,8 @@ function Console({ session }: { session: Session }) {
                 <WebsiteEditor initial={content} onSave={saveSite} />
               </>
             )}
+
+            {tab === "blog" && <BlogAdmin />}
 
             {tab === "account" && (
               <>

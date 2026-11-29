@@ -16,9 +16,13 @@ import {
 } from "lucide-react";
 import { Lambda, MiraLockup, MiraWord } from "@/components/brand";
 import { ContactForm, Nav, RevealOnScroll } from "@/components/site/client";
+import { SiteFooter } from "@/components/site/Footer";
 import { pillars, site } from "@/lib/site";
 import { getSiteContent } from "@/lib/content.server";
 import "./site.css";
+import "./blog/blog.css";
+import { PostCard } from "@/components/blog/PostCard";
+import { getPosts } from "@/lib/blog.server";
 
 const services = [
   {
@@ -97,7 +101,7 @@ function PillarLetter({ letter }: { letter: string }) {
 export const revalidate = 60;
 
 export default async function Home() {
-  const c = await getSiteContent();
+  const [c, posts] = await Promise.all([getSiteContent(), getPosts(3)]);
   const [line1, ...rest] = c.tagline.split(/(?<=\.)\s+/);
   const line2 = rest.join(" ");
   return (
@@ -460,6 +464,28 @@ export default async function Home() {
         </div>
       </section>
 
+      {/* JOURNAL */}
+      {posts.length > 0 && (
+        <section className="section home-journal" id="journal">
+          <div className="container">
+            <div className="section-head split" data-reveal>
+              <div>
+                <p className="eyebrow">MIRΛ Journal</p>
+                <h2 className="h2">Latest news &amp; insights.</h2>
+              </div>
+              <a href="/blog" className="btn btn-line">
+                All stories <ArrowRight size={16} />
+              </a>
+            </div>
+            <div className="post-grid" data-reveal>
+              {posts.map((p) => (
+                <PostCard key={p.id} post={p} />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* CONTACT */}
       <section className="section contact" id="contact">
         <div className="container contact-grid">
@@ -524,50 +550,7 @@ export default async function Home() {
         </div>
       </section>
 
-      {/* FOOTER */}
-      <footer className="footer">
-        <div className="container">
-          <div className="footer-top">
-            <div className="footer-brand">
-              <MiraLockup dark size={22} />
-              <p>{c.tagline}</p>
-            </div>
-            <div className="footer-cols">
-              <div>
-                <h4>Agency</h4>
-                <a href="#method">Method</a>
-                <a href="#services">Services</a>
-                <a href="#work">Work</a>
-                <a href="#packages">Packages</a>
-              </div>
-              <div>
-                <h4>Studio</h4>
-                <a href="/mirastudio">MIRΛ Studio</a>
-                <a href="/mirastudio/agent">MIRΛ Agent</a>
-                <a href="/institutemanager/">Institute Manager</a>
-              </div>
-              <div>
-                <h4>Contact</h4>
-                <a href={`mailto:${c.email}`}>{c.email}</a>
-                <span>{c.address}</span>
-              </div>
-            </div>
-          </div>
-          <div className="footer-word" aria-hidden="true">
-            <MiraWord weight={300} />
-          </div>
-          <div className="footer-bottom">
-            <span>
-              © {new Date().getFullYear()} {site.legalName}. {site.formerly}.
-            </span>
-            <span className="footer-legal">
-              <a href="/privacy">Privacy</a>
-              <a href="/terms">Terms</a>
-              <a href="/data-deletion">Data deletion</a>
-            </span>
-          </div>
-        </div>
-      </footer>
+      <SiteFooter c={c} />
     </div>
   );
 }
