@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { Images, Loader2, Trash2, Upload } from "lucide-react";
 import { removeImage, uploadImage } from "@/lib/studio/upload";
+import { useDialogs } from "@/components/ui/dialogs";
 import { useStudio } from "@/lib/studio/store";
 import { uid } from "@/lib/studio/meta";
 import { Empty, PageHead } from "@/components/studio/ui";
@@ -11,6 +12,7 @@ import { Empty, PageHead } from "@/components/studio/ui";
 export default function LibraryPage() {
   const { state, dispatch, userId } = useStudio();
   const [busy, setBusy] = useState(false);
+  const { confirm, toast } = useDialogs();
   const [clientId, setClientId] = useState("all");
   const [drag, setDrag] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -27,7 +29,7 @@ export default function LibraryPage() {
         dispatch({ type: "add_media", item: { id: uid("me"), url, name: f.name, clientId: clientId === "all" ? null : clientId, addedAt: new Date().toISOString() } });
       }
     } catch (e) {
-      alert(e instanceof Error ? `Upload failed: ${e.message}` : "Upload failed.");
+      toast(e instanceof Error ? `Upload failed: ${e.message}` : "Upload failed.", "err");
     } finally {
       setBusy(false);
     }
@@ -89,8 +91,8 @@ export default function LibraryPage() {
                 <Link href={`/mirastudio/compose${m.clientId ? `?client=${m.clientId}` : ""}`} className="btn-s sm">
                   Use
                 </Link>
-                <button className="icon-btn sm light" aria-label="Delete" onClick={() => {
-                    if (!confirm("Delete this file?")) return;
+                <button className="icon-btn sm light" aria-label="Delete" onClick={async () => {
+                    if (!(await confirm({ title: "Delete this file?", body: "Posts that already use it keep their copy.", confirmLabel: "Delete", danger: true }))) return;
                     dispatch({ type: "delete_media", id: m.id });
                     removeImage(m.url).catch(() => {});
                   }}>

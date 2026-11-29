@@ -7,10 +7,12 @@ import { emptyState, seedState } from "@/lib/studio/seed";
 import type { StudioState } from "@/lib/studio/types";
 import { PageHead } from "@/components/studio/ui";
 import { useAuth } from "@/components/studio/Auth";
+import { useDialogs } from "@/components/ui/dialogs";
 
 export default function SettingsPage() {
   const { state, dispatch } = useStudio();
   const { account, signOut } = useAuth();
+  const { confirm, toast } = useDialogs();
   const [agentMode, setAgentMode] = useState<string>("…");
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -36,9 +38,12 @@ export default function SettingsPage() {
     try {
       const parsed = JSON.parse(await f.text()) as StudioState;
       if (parsed.version !== 1 || !Array.isArray(parsed.clients) || !Array.isArray(parsed.posts)) throw new Error();
-      if (confirm("Replace the current workspace with this backup?")) dispatch({ type: "replace_state", state: parsed });
+      if (await confirm({ title: "Restore this backup?", body: "Your current workspace will be replaced with the backup.", confirmLabel: "Restore", danger: true })) {
+        dispatch({ type: "replace_state", state: parsed });
+        toast("Backup restored");
+      }
     } catch {
-      alert("That file isn’t a MIRΛ Studio backup.");
+      toast("That file isn’t a MIRΛ Studio backup.", "err");
     }
   }
 
@@ -84,12 +89,12 @@ export default function SettingsPage() {
             <Upload size={15} /> Import backup
           </button>
           <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => importData(e.target.files)} />
-          <button className="btn-s" onClick={() => confirm("Reset to the sample workspace? Current data will be replaced.") && dispatch({ type: "replace_state", state: seedState() })}>
+          <button className="btn-s" onClick={async () => (await confirm({ title: "Load sample data?", body: "Sample brands and posts replace what’s in your workspace now.", confirmLabel: "Load samples", danger: true })) && dispatch({ type: "replace_state", state: seedState() })}>
             <RotateCcw size={15} /> Load sample data
           </button>
           <button
             className="btn-s danger"
-            onClick={() => confirm("Clear every client, post and file? This can’t be undone (export a backup first).") && dispatch({ type: "replace_state", state: emptyState(state.workspace) })}
+            onClick={async () => (await confirm({ title: "Start fresh?", body: "Every brand, post and file in this workspace is deleted. Export a backup first — this can’t be undone.", confirmLabel: "Delete everything", danger: true })) && dispatch({ type: "replace_state", state: emptyState(state.workspace) })}
           >
             <Trash2 size={15} /> Start fresh
           </button>

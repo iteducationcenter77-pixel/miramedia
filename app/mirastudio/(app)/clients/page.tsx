@@ -4,12 +4,14 @@ import { useState } from "react";
 import Link from "next/link";
 import { Info, Link2, Plus, Trash2, Users } from "lucide-react";
 import { useStudio } from "@/lib/studio/store";
+import { useDialogs } from "@/components/ui/dialogs";
 import { PLATFORMS, type Platform } from "@/lib/studio/types";
 import { clientColors, platformMeta, uid } from "@/lib/studio/meta";
 import { ClientAvatar, Empty, Modal, PageHead, PlatformDot } from "@/components/studio/ui";
 
 export default function ClientsPage() {
   const { state, dispatch } = useStudio();
+  const { confirm, toast } = useDialogs();
   const [addOpen, setAddOpen] = useState(false);
   const [linkFor, setLinkFor] = useState<string | null>(null);
   const [form, setForm] = useState({ name: "", industry: "", notes: "" });
@@ -110,7 +112,12 @@ export default function ClientsPage() {
                   <button
                     className="icon-btn"
                     aria-label={`Remove ${c.name}`}
-                    onClick={() => confirm(`Remove ${c.name} and all of its posts?`) && dispatch({ type: "delete_client", id: c.id })}
+                    onClick={async () => {
+                      if (await confirm({ title: `Remove ${c.name}?`, body: "This removes the brand and all of its posts from your workspace. It can’t be undone.", confirmLabel: "Remove brand", danger: true })) {
+                        dispatch({ type: "delete_client", id: c.id });
+                        toast(`${c.name} removed`);
+                      }
+                    }}
                   >
                     <Trash2 size={15} />
                   </button>
@@ -155,7 +162,11 @@ export default function ClientsPage() {
                       <button
                         className="icon-btn sm"
                         aria-label="Disconnect"
-                        onClick={() => confirm(`Disconnect ${a.handle}?`) && dispatch({ type: "disconnect_account", clientId: c.id, accountId: a.id })}
+                        onClick={async () => {
+                          if (await confirm({ title: `Remove ${a.handle}?`, body: "Scheduled posts for this account won’t be published there any more.", confirmLabel: "Remove", danger: true })) {
+                            dispatch({ type: "disconnect_account", clientId: c.id, accountId: a.id });
+                          }
+                        }}
                       >
                         ×
                       </button>

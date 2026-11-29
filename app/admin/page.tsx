@@ -14,10 +14,12 @@ import {
   Lock,
   LogOut,
   Mail,
+  Menu,
   RefreshCw,
   Search,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 import { supabaseAdmin as supabaseBrowser } from "@/lib/supabase";
 import { defaultContent, normalizeContent, type SiteContent } from "@/lib/site";
@@ -36,6 +38,7 @@ import {
   type StudioRow,
 } from "./details";
 import { WebsiteEditor } from "./website";
+import { DialogProvider, useDialogs } from "@/components/ui/dialogs";
 
 const COMPANY_EMAIL = "miramedia.in@gmail.com";
 
@@ -219,7 +222,14 @@ function Filters({ q, setQ, filter, setFilter, counts }: ReturnType<typeof useFi
 
 function Console({ session }: { session: Session }) {
   const sb = supabaseBrowser();
-  const [tab, setTab] = useState<Tab>("overview");
+  const { confirm, prompt, toast } = useDialogs();
+  const [tab, setTabRaw] = useState<Tab>("overview");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const setTab = (t: Tab) => {
+    setTabRaw(t);
+    setMenuOpen(false);
+    window.scrollTo({ top: 0 });
+  };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [studio, setStudio] = useState<StudioRow[]>([]);
@@ -252,29 +262,47 @@ function Console({ session }: { session: Session }) {
     load();
   }, [load]);
 
+  function askNote(who: string, status: Status, current: string | null) {
+    const verb = status === "paused" ? "Pause" : status === "rejected" ? "Reject" : "Move to waiting";
+    return prompt({
+      title: `${verb} ${who}?`,
+      body: status === "paused" ? "Access stops immediately. Their data is kept." : status === "rejected" ? "They won’t be able to use their account. Their data is kept." : "They’ll see the waiting-for-approval screen again.",
+      label: "Note shown to them (optional)",
+      initial: current ?? "",
+      placeholder: "e.g. Payment pending — call us on WhatsApp",
+      confirmLabel: verb,
+      danger: status !== "pending",
+    });
+  }
+
   async function setStudioStatus(row: StudioRow, status: Status) {
-    const note = status === "approved" ? "" : prompt(`Optional note shown to ${row.business_name || row.email}`, row.status_note || "");
+    const who = row.business_name || row.full_name || row.email || "this account";
+    const note = status === "approved" ? "" : await askNote(who, status, row.status_note);
     if (note === null) return;
     const { error } = await sb.rpc("mira_admin_set_status", { target: row.id, new_status: status, note: note || null });
-    if (error) return alert(error.message);
+    if (error) return toast(error.message, "err");
+    toast(`${who} · ${STATUS_LABEL[status].toLowerCase()}`);
     setStudio((rows) => rows.map((r) => (r.id === row.id ? { ...r, status, status_note: note || null } : r)));
   }
   async function setInstituteStatus(row: InstituteRow, status: Status) {
-    const note = status === "approved" ? "" : prompt(`Optional note shown to ${row.institute_name || row.email}`, row.status_note || "");
+    const who = row.institute_name || row.email || "this institute";
+    const note = status === "approved" ? "" : await askNote(who, status, row.status_note);
     if (note === null) return;
     const { error } = await sb.rpc("admin_set_status", { target: row.id, new_status: status, note: note || null });
-    if (error) return alert(error.message);
+    if (error) return toast(error.message, "err");
+    toast(`${who} · ${STATUS_LABEL[status].toLowerCase()}`);
     setInstitutes((rows) => rows.map((r) => (r.id === row.id ? { ...r, status, status_note: note || null } : r)));
   }
   async function setLeadStatus(lead: Lead, status: Lead["status"]) {
     const { error } = await sb.from("mira_leads").update({ status }).eq("id", lead.id);
-    if (error) return alert(error.message);
+    if (error) return toast(error.message, "err");
     setLeads((ls) => ls.map((l) => (l.id === lead.id ? { ...l, status } : l)));
   }
   async function deleteLead(lead: Lead) {
-    if (!confirm(`Delete the enquiry from ${lead.name}? This can’t be undone.`)) return;
+    if (!(await confirm({ title: `Delete the enquiry from ${lead.name}?`, body: "This can’t be undone.", confirmLabel: "Delete", danger: true }))) return;
     const { error } = await sb.from("mira_leads").delete().eq("id", lead.id);
-    if (error) return alert(error.message);
+    if (error) return toast(error.message, "err");
+    toast("Enquiry deleted");
     setLeads((ls) => ls.filter((l) => l.id !== lead.id));
   }
   async function saveSite(c: SiteContent) {
@@ -309,7 +337,7 @@ function Console({ session }: { session: Session }) {
   ];
 
   return (
-    <div className="studio admin">
+    <div className={`studio admin ${menuOpen ? "menu-open" : ""}`}>
       <aside className="side">
         <div className="side-logo">
           <img src="/brand/icon-dark.webp" alt="" width={38} height={38} />
@@ -323,6 +351,7 @@ function Console({ session }: { session: Session }) {
             <a
               key={n.id}
               href={`#${n.id}`}
+              data-tip={n.label}
               className={tab === n.id ? "on" : ""}
               onClick={(e) => {
                 e.preventDefault();
@@ -349,6 +378,9 @@ function Console({ session }: { session: Session }) {
 
       <div className="main">
         <header className="top">
+          <button className="icon-btn menu-btn" onClick={() => setMenuOpen((v) => !v)} aria-label="Menu">
+            {menuOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
           <div className="top-ws">
             <span className="ws-dot" /> MIRΛ Control Centre
           </div>
@@ -356,19 +388,8 @@ function Console({ session }: { session: Session }) {
             <button className="btn-s" onClick={load} disabled={loading}>
               <RefreshCw size={14} className={loading ? "spin" : ""} /> Refresh
             </button>
-            <button className="btn-s mobile-only" onClick={() => sb.auth.signOut()}>
-              <LogOut size={14} />
-            </button>
           </div>
         </header>
-        <nav className="admin-tabs" aria-label="Admin sections">
-          {NAV.map((n) => (
-            <button key={n.id} className={tab === n.id ? "on" : ""} onClick={() => setTab(n.id)}>
-              {n.label}
-              {!!n.badge && <em>{n.badge}</em>}
-            </button>
-          ))}
-        </nav>
         {error && <div className="warn-bar">Some data couldn’t load: {error}</div>}
 
         <main className="content">
@@ -414,7 +435,7 @@ function Console({ session }: { session: Session }) {
                           .filter((r) => r.status === "pending")
                           .map((r) => (
                             <li key={r.id}>
-                              <span className="tag studio">Studio</span>
+                              <span className="tag t-studio">Studio</span>
                               <button className="ov-open" onClick={() => setOpenStudio(r.id)}>
                                 <strong>{r.business_name || r.full_name || r.email}</strong>
                                 <small>
@@ -430,7 +451,7 @@ function Console({ session }: { session: Session }) {
                           .filter((r) => r.status === "pending")
                           .map((r) => (
                             <li key={r.id}>
-                              <span className="tag inst">Institute</span>
+                              <span className="tag t-inst">Institute</span>
                               <button className="ov-open" onClick={() => setOpenInst(r.id)}>
                                 <strong>{r.institute_name || r.email}</strong>
                                 <small>
@@ -455,7 +476,7 @@ function Console({ session }: { session: Session }) {
                       <ul className="ov-list">
                         {recentJoins.map((j) => (
                           <li key={`${j.kind}-${j.id}`}>
-                            <span className={`tag ${j.kind === "studio" ? "studio" : "inst"}`}>{j.kind === "studio" ? "Studio" : "Institute"}</span>
+                            <span className={`tag ${j.kind === "studio" ? "t-studio" : "t-inst"}`}>{j.kind === "studio" ? "Studio" : "Institute"}</span>
                             <button className="ov-open" onClick={() => (j.kind === "studio" ? setOpenStudio(j.id) : setOpenInst(j.id))}>
                               <strong>{j.name}</strong>
                               <small>Joined {fmtDate(j.at)}</small>
@@ -699,6 +720,7 @@ function Console({ session }: { session: Session }) {
         </main>
       </div>
 
+      {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
       {studioRow && (
         <StudioDetail
           row={studioRow}
@@ -750,5 +772,9 @@ export default function AdminPage() {
   if (!session || recovery || !isAdmin) {
     return <AdminAuth recovery={recovery && !!session} notAdmin={!!session && isAdmin === false && !recovery} session={session ?? null} onDone={() => setRecovery(false)} />;
   }
-  return <Console session={session} />;
+  return (
+    <DialogProvider>
+      <Console session={session} />
+    </DialogProvider>
+  );
 }

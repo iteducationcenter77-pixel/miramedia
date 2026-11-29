@@ -5,12 +5,14 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Copy, ListChecks, Pencil, Trash2 } from "lucide-react";
 import { useStudio } from "@/lib/studio/store";
+import { useDialogs } from "@/components/ui/dialogs";
 import { STATUSES, type PostStatus } from "@/lib/studio/types";
 import { fmtDateTime, statusMeta, uid } from "@/lib/studio/meta";
 import { ClientAvatar, Empty, FormatBadge, PageHead, PlatformStack, StatusBadge } from "@/components/studio/ui";
 
 function PostsList() {
   const { state, dispatch } = useStudio();
+  const { confirm } = useDialogs();
   const params = useSearchParams();
   const [status, setStatus] = useState<PostStatus | "all">((params.get("status") as PostStatus) ?? "all");
   const [clientId, setClientId] = useState("all");
@@ -105,7 +107,7 @@ function PostsList() {
                 >
                   <Copy size={15} />
                 </button>
-                <button className="icon-btn" aria-label="Delete" onClick={() => confirm(`Delete “${p.title}”?`) && dispatch({ type: "delete_post", id: p.id })}>
+                <button className="icon-btn" aria-label="Delete" onClick={async () => (await confirm({ title: `Delete “${p.title}”?`, confirmLabel: "Delete", danger: true })) && dispatch({ type: "delete_post", id: p.id })}>
                   <Trash2 size={15} />
                 </button>
               </div>

@@ -10,11 +10,13 @@ import { ClientAvatar, Modal, PageHead, PlatformDot } from "@/components/studio/
 import { buildSnapshot } from "@/components/studio/Agent";
 import { MiraWord } from "@/components/brand";
 import { useAuth } from "@/components/studio/Auth";
+import { useDialogs } from "@/components/ui/dialogs";
 import { uploadImage } from "@/lib/studio/upload";
 
 function Composer() {
   const { state, dispatch, apply, userId } = useStudio();
   const { session } = useAuth();
+  const { confirm, toast } = useDialogs();
   const [uploading, setUploading] = useState(false);
   const router = useRouter();
   const params = useSearchParams();
@@ -149,7 +151,7 @@ function Composer() {
         dispatch({ type: "add_media", item: { id: uid("me"), url, name: f.name, clientId: clientId || null, addedAt: new Date().toISOString() } });
       }
     } catch (e) {
-      alert(e instanceof Error ? `Upload failed: ${e.message}` : "Upload failed.");
+      toast(e instanceof Error ? `Upload failed: ${e.message}` : "Upload failed.", "err");
     } finally {
       setUploading(false);
     }
@@ -173,8 +175,8 @@ function Composer() {
           existing && (
             <button
               className="btn-s danger"
-              onClick={() => {
-                if (confirm("Delete this post?")) {
+              onClick={async () => {
+                if (await confirm({ title: "Delete this post?", body: "It will be removed from the calendar and queue.", confirmLabel: "Delete", danger: true })) {
                   dispatch({ type: "delete_post", id: existing.id });
                   router.push("/mirastudio/posts");
                 }

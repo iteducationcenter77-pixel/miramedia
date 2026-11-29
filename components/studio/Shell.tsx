@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { StudioProvider, useStudio } from "@/lib/studio/store";
 import { StudioAuthGate, useAuth } from "./Auth";
+import { DialogProvider } from "@/components/ui/dialogs";
 import { MiraWord } from "@/components/brand";
 import { AgentChat } from "./Agent";
 
@@ -81,7 +82,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         </Link>
         <nav className="side-nav" aria-label="Studio">
           {NAV.map((n) => (
-            <Link key={n.href} href={n.href} className={isActive(path, n.href) ? "on" : ""}>
+            <Link key={n.href} href={n.href} data-tip={n.label} className={isActive(path, n.href) ? "on" : ""}>
               <n.icon size={18} strokeWidth={1.7} />
               <span>{n.label}</span>
               {n.href === "/mirastudio/posts" && approvals > 0 && <em className="side-count">{approvals}</em>}
@@ -89,7 +90,7 @@ function Frame({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
         <div className="side-bottom">
-          <Link href="/mirastudio/settings" className={path.startsWith("/mirastudio/settings") ? "on" : ""}>
+          <Link href="/mirastudio/settings" data-tip="Settings" className={path.startsWith("/mirastudio/settings") ? "on" : ""}>
             <Settings size={18} strokeWidth={1.7} />
             <span>Settings</span>
           </Link>
@@ -184,8 +185,10 @@ function Workspace({ children }: { children: React.ReactNode }) {
 
 export function StudioShell({ children }: { children: React.ReactNode }) {
   return (
-    <StudioAuthGate>
-      <Workspace>{children}</Workspace>
-    </StudioAuthGate>
+    <DialogProvider>
+      <StudioAuthGate>
+        <Workspace>{children}</Workspace>
+      </StudioAuthGate>
+    </DialogProvider>
   );
 }
