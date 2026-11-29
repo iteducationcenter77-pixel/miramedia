@@ -8,7 +8,7 @@ import { useDialogs } from "@/components/ui/dialogs";
 const FN = "https://hqvnrwmiefnrkmmhxxyr.supabase.co/functions/v1/mira-social";
 
 interface Row {
-  platform: "meta" | "linkedin";
+  platform: "meta" | "linkedin" | "zernio";
   app_id: string | null;
   has_secret: boolean;
   enabled: boolean;
@@ -16,6 +16,20 @@ interface Row {
 }
 
 const INFO = {
+  zernio: {
+    title: "Zernio — all platforms (recommended)",
+    console: "https://zernio.com/dashboard",
+    consoleLabel: "Zernio dashboard",
+    idLabel: "",
+    secretLabel: "API key",
+    steps: [
+      "Open the Zernio dashboard → API keys → Create key (full access). Copy it.",
+      "Paste it here, tick “Allow Studio users to connect”, then click Save and Activate.",
+      "Activate checks the key, brands the connect screen as “MIRΛ Studio” and registers the account webhook.",
+      "Billing: in Zernio → Billing add a payment method (2 accounts are free; then about $6, falling to $3, per connected account per month).",
+      "Every client brand in Studio becomes its own Zernio profile automatically — no Meta or LinkedIn app review needed.",
+    ],
+  },
   meta: {
     title: "Facebook & Instagram (Meta)",
     console: "https://developers.facebook.com/apps",
@@ -54,7 +68,27 @@ function Card({ row, onSaved }: { row: Row; onSaved: () => void }) {
   const [enabled, setEnabled] = useState(row.enabled);
   const [busy, setBusy] = useState(false);
   const redirect = `${FN}/callback/${row.platform}`;
-  const live = row.enabled && !!row.app_id && row.has_secret;
+  const live = row.enabled && (row.platform === "zernio" || !!row.app_id) && row.has_secret;
+  const [steps, setSteps] = useState<string[] | null>(null);
+
+  async function activate() {
+    setBusy(true);
+    setSteps(null);
+    const { data } = await supabaseAdmin().auth.getSession();
+    try {
+      const res = await fetch(`${FN}/zernio/setup`, { method: "POST", headers: { Authorization: `Bearer ${data.session?.access_token ?? ""}` } });
+      const j = await res.json();
+      if (!res.ok) toast(j.error || "Activation failed", "err");
+      else {
+        setSteps(j.steps ?? []);
+        toast("Zernio is active — Studio users can connect accounts now");
+      }
+    } catch {
+      toast("Couldn’t reach the server.", "err");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     setAppId(row.app_id ?? "");
@@ -66,7 +100,7 @@ function Card({ row, onSaved }: { row: Row; onSaved: () => void }) {
     setBusy(true);
     const { error } = await supabaseAdmin().rpc("mira_admin_save_integration", {
       p_platform: row.platform,
-      p_app_id: appId,
+      p_app_id: row.platform === "zernio" ? "" : appId,
       p_secret: secret || null,
       p_enabled: enabled,
     });
@@ -91,8 +125,12 @@ function Card({ row, onSaved }: { row: Row; onSaved: () => void }) {
 
       <div className="integ-grid">
         <form className="integ-form" onSubmit={save}>
-          <label className="lbl">{info.idLabel}</label>
-          <input className="inp" value={appId} onChange={(e) => setAppId(e.target.value)} placeholder={`Paste the ${info.idLabel}`} autoComplete="off" />
+          {row.platform !== "zernio" && (
+            <>
+              <label className="lbl">{info.idLabel}</label>
+              <input className="inp" value={appId} onChange={(e) => setAppId(e.target.value)} placeholder={`Paste the ${info.idLabel}`} autoComplete="off" />
+            </>
+          )}
           <label className="lbl">
             {info.secretLabel}
             {row.has_secret && (
@@ -110,8 +148,8 @@ function Card({ row, onSaved }: { row: Row; onSaved: () => void }) {
             autoComplete="new-password"
           />
           <p className="hint">Stored encrypted in Supabase Vault. It is never shown again and never sent to browsers.</p>
-          <label className="lbl">Redirect URL (paste into the platform)</label>
-          <div className="copy-row">
+          {row.platform !== "zernio" && <label className="lbl">Redirect URL (paste into the platform)</label>}
+          <div className="copy-row" hidden={row.platform === "zernio"}>
             <code>{redirect}</code>
             <button
               type="button"
@@ -129,7 +167,21 @@ function Card({ row, onSaved }: { row: Row; onSaved: () => void }) {
             <button className="btn-s dark" disabled={busy}>
               {busy ? <Loader2 size={15} className="spin" /> : <Check size={15} />} Save
             </button>
+            {row.platform === "zernio" && (
+              <button type="button" className="btn-s" disabled={busy || !live} onClick={activate} title={live ? "" : "Save the API key first"}>
+                Activate
+              </button>
+            )}
           </div>
+          {steps && (
+            <ul className="setup-steps">
+              {steps.map((x) => (
+                <li key={x}>
+                  <Check size={13} /> {x}
+                </li>
+              ))}
+            </ul>
+          )}
         </form>
         <div className="integ-steps">
           <h4>

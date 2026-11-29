@@ -8,6 +8,9 @@ export const platformMeta: Record<Platform, { label: string; short: string; colo
   threads: { label: "Threads", short: "TH", color: "#111111", limit: 500 },
   x: { label: "X", short: "X", color: "#111111", limit: 280 },
   gbp: { label: "Google Business", short: "GB", color: "#34A853", limit: 1500 },
+  tiktok: { label: "TikTok", short: "TT", color: "#111111", limit: 2200 },
+  pinterest: { label: "Pinterest", short: "P", color: "#E60023", limit: 500 },
+  bluesky: { label: "Bluesky", short: "BS", color: "#1185FE", limit: 300 },
 };
 
 export const formatMeta: Record<Format, { label: string; color: string; bg: string }> = {

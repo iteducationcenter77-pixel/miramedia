@@ -1,4 +1,4 @@
-export const PLATFORMS = ["instagram", "facebook", "linkedin", "youtube", "threads", "x", "gbp"] as const;
+export const PLATFORMS = ["instagram", "facebook", "linkedin", "youtube", "tiktok", "x", "threads", "gbp", "pinterest", "bluesky"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 export const FORMATS = ["post", "reel", "story", "carousel", "video"] as const;
@@ -58,7 +58,8 @@ export interface PublishResult {
 export interface SocialAccount {
   id: string;
   client_id: string | null;
-  platform: "facebook" | "instagram" | "linkedin";
+  platform: Platform;
+  provider?: "direct" | "zernio";
   external_id: string;
   name: string | null;
   username: string | null;

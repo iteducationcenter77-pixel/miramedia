@@ -7,6 +7,13 @@ export const SOCIAL_LABEL: Record<SocialAccount["platform"], string> = {
   facebook: "Facebook Page",
   instagram: "Instagram",
   linkedin: "LinkedIn",
+  youtube: "YouTube",
+  tiktok: "TikTok",
+  x: "X (Twitter)",
+  threads: "Threads",
+  gbp: "Google Business",
+  pinterest: "Pinterest",
+  bluesky: "Bluesky",
 };
 
 export function AccountAvatar({ acc, size = 38 }: { acc: SocialAccount; size?: number }) {

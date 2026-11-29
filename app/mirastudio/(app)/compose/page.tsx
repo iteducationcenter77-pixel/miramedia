@@ -35,7 +35,6 @@ import { useAuth } from "@/components/studio/Auth";
 import { useDialogs } from "@/components/ui/dialogs";
 import { isVideoUrl, uploadImage } from "@/lib/studio/upload";
 
-const LIMITS: Record<SocialAccount["platform"], number> = { instagram: 2200, facebook: 63206, linkedin: 3000 };
 
 function nextSlot(hour: number, minute: number, dayOffset = 0) {
   const d = new Date();
@@ -127,11 +126,14 @@ function Composer() {
   const issues: string[] = [];
   if (!caption.trim() && !media.length) issues.push("Add a caption or media.");
   if (platforms.includes("instagram") && !media.length) issues.push("Instagram needs a photo or video.");
+  if (platforms.includes("youtube") && !hasVideo) issues.push("YouTube needs a video.");
+  if (platforms.includes("tiktok") && !hasVideo) issues.push("TikTok needs a video.");
+  if (platforms.includes("pinterest") && !media.some((m) => !isVideoUrl(m))) issues.push("Pinterest needs an image.");
   if (format === "reel" && !hasVideo) issues.push("A reel needs a video.");
-  if (platforms.includes("linkedin") && hasVideo) issues.push("LinkedIn posts from Studio support photos and text (not video) for now.");
+  if (chosen.some((a) => a.platform === "linkedin" && a.provider !== "zernio") && hasVideo) issues.push("This LinkedIn connection supports photos and text (not video).");
   if (format === "carousel" && media.length < 2) issues.push("A carousel needs at least 2 photos.");
   for (const p of platforms) {
-    const lim = LIMITS[p as SocialAccount["platform"]];
+    const lim = platformMeta[p]?.limit;
     if (lim && fullText.length > lim) issues.push(`${platformMeta[p].label} allows up to ${lim.toLocaleString()} characters.`);
   }
   const blockers = targets.length === 0 ? ["Choose at least one connected account."] : issues;
@@ -541,7 +543,7 @@ function Composer() {
 
         <aside className="compose-preview">
           <div className="pv-tabs">
-            {(platforms.length ? platforms : (["instagram"] as Platform[])).map((p) => (
+            {(platforms.length ? platforms : (["instagram"] as Platform[])).filter((p) => ["instagram", "facebook", "linkedin"].includes(p) || platforms.length === 1).map((p) => (
               <button key={p} className={preview === p ? "on" : ""} onClick={() => setPreview(p as SocialAccount["platform"])}>
                 {platformMeta[p].label}
               </button>

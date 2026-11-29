@@ -111,9 +111,13 @@ type Ctx = {
   ready: boolean;
   userId: string;
   social: SocialAccount[];
-  integrations: { meta: boolean; linkedin: boolean };
+  integrations: { meta: boolean; linkedin: boolean; zernio: boolean };
   refreshSocial: () => Promise<void>;
   connect: (platform: "meta" | "linkedin", clientId: string | null) => Promise<string | null>;
+  /** Zernio: open the platform's sign-in here ("redirect") or get a 7-day link to send the client ("link"). */
+  zernioConnect: (platform: string, clientId: string, mode: "redirect" | "link") => Promise<{ url?: string; error?: string }>;
+  syncSocial: () => Promise<string | null>;
+  disconnectSocial: (accountId: string) => Promise<string | null>;
   publishNow: (postId: string) => Promise<string | null>;
   dispatch: (action: StudioAction, by?: Activity["by"]) => void;
   apply: (actions: StudioAction[], by?: Activity["by"]) => void;
@@ -138,7 +142,7 @@ export function StudioProvider({ userId, workspace, children }: { userId: string
   stateRef.current = state;
   const queue = useRef<Promise<void>>(Promise.resolve());
   const [social, setSocial] = useState<SocialAccount[]>([]);
-  const [integrations, setIntegrations] = useState({ meta: false, linkedin: false });
+  const [integrations, setIntegrations] = useState({ meta: false, linkedin: false, zernio: false });
 
   const refreshSocial = useCallback(async () => {
     const [{ data: accs }, { data: ints }] = await Promise.all([
@@ -146,8 +150,8 @@ export function StudioProvider({ userId, workspace, children }: { userId: string
       sb.rpc("mira_available_integrations"),
     ]);
     setSocial((accs as SocialAccount[]) ?? []);
-    const map = { meta: false, linkedin: false };
-    for (const r of (ints as { platform: "meta" | "linkedin"; ready: boolean }[]) ?? []) map[r.platform] = !!r.ready;
+    const map = { meta: false, linkedin: false, zernio: false };
+    for (const r of (ints as { platform: "meta" | "linkedin" | "zernio"; ready: boolean }[]) ?? []) map[r.platform] = !!r.ready;
     setIntegrations(map);
   }, [sb, userId]);
 
@@ -286,6 +290,50 @@ export function StudioProvider({ userId, workspace, children }: { userId: string
     [dispatch],
   );
 
+  const zernioConnect = useCallback(
+    async (platform: string, clientId: string, mode: "redirect" | "link") => {
+      try {
+        const res = await fetch(`${SOCIAL_FN}/zernio/connect`, { method: "POST", headers: await authHeader(), body: JSON.stringify({ platform, clientId, mode }) });
+        const j = await res.json();
+        if (!res.ok || !j.url) return { error: j.error || "Couldn’t start the connection." };
+        if (mode === "redirect") window.location.href = j.url;
+        return { url: j.url as string };
+      } catch {
+        return { error: "Couldn’t reach the connection service. Check your internet and try again." };
+      }
+    },
+    [authHeader],
+  );
+
+  const syncSocial = useCallback(async () => {
+    try {
+      if (integrations.zernio) {
+        const res = await fetch(`${SOCIAL_FN}/zernio/sync`, { method: "POST", headers: await authHeader() });
+        if (!res.ok) return (await res.json()).error || "Couldn’t refresh accounts.";
+      }
+      await refreshSocial();
+      return null;
+    } catch {
+      return "Couldn’t refresh accounts.";
+    }
+  }, [authHeader, integrations.zernio, refreshSocial]);
+
+  const disconnectSocial = useCallback(
+    async (accountId: string) => {
+      const acc = social.find((a) => a.id === accountId);
+      if (acc?.provider === "zernio") {
+        const res = await fetch(`${SOCIAL_FN}/zernio/disconnect`, { method: "POST", headers: await authHeader(), body: JSON.stringify({ accountId }) });
+        if (!res.ok) return (await res.json().catch(() => ({}))).error || "Couldn’t disconnect.";
+      } else {
+        const { error } = await sb.from("mira_social_accounts").delete().eq("id", accountId);
+        if (error) return error.message;
+      }
+      await refreshSocial();
+      return null;
+    },
+    [authHeader, social, sb, refreshSocial],
+  );
+
   const publishNow = useCallback(
     async (postId: string) => {
       await queue.current; // make sure the latest edits are saved first
@@ -310,8 +358,8 @@ export function StudioProvider({ userId, workspace, children }: { userId: string
   );
 
   const value = useMemo(
-    () => ({ state, ready, userId, dispatch, apply, saveStatus, saveError, social, integrations, refreshSocial, connect, publishNow }),
-    [state, ready, userId, dispatch, apply, saveStatus, saveError, social, integrations, refreshSocial, connect, publishNow],
+    () => ({ state, ready, userId, dispatch, apply, saveStatus, saveError, social, integrations, refreshSocial, connect, zernioConnect, syncSocial, disconnectSocial, publishNow }),
+    [state, ready, userId, dispatch, apply, saveStatus, saveError, social, integrations, refreshSocial, connect, zernioConnect, syncSocial, disconnectSocial, publishNow],
   );
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;
 }

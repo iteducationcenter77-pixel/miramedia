@@ -426,7 +426,7 @@ async function syncProfile(owner: string, clientId: string, profileId: string) {
   }
   // Accounts that vanished from Zernio need reconnecting.
   const { data: local } = await db.from("mira_social_accounts").select("id").eq("owner", owner).eq("client_id", clientId).eq("provider", "zernio");
-  const gone = (local ?? []).map((r) => r.id as string).filter((id) => !seen.includes(id));
+  const gone = ((local ?? []) as { id: string }[]).map((r) => r.id).filter((id) => !seen.includes(id));
   if (gone.length) await db.from("mira_social_accounts").update({ status: "expired", error: "Disconnected — please reconnect." }).in("id", gone);
   return seen.length;
 }
