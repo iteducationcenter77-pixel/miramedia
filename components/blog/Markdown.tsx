@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { slugify } from "@/lib/blog";
+import { SlideCarousel, type Slide } from "./SlideCarousel";
 import "./markdown.css";
 
 /*
@@ -8,10 +9,12 @@ import "./markdown.css";
  *   ## Heading / ### Sub-heading, paragraphs, **bold**, *italic*, `code`, [link](https://…),
  *   - lists, 1. numbered lists, > quotes, --- dividers, ```code blocks```,
  *   ![alt text](https://image-url "caption") and a YouTube link on its own line (embedded).
+ *   Two or more images on consecutive lines become a swipeable carousel; each caption is that slide's description.
  */
 
 const SAFE_URL = /^(https?:\/\/|mailto:|tel:|\/(?!\/)|#)/i;
 const IMG_URL = /^https?:\/\//i;
+const IMG_LINE = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)$/;
 
 function youTubeId(line: string) {
   const m = line.trim().match(/^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})\S*$/i);
@@ -154,8 +157,20 @@ export function Markdown({ source }: { source: string }) {
       continue;
     }
 
-    const im = t.match(/^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)$/);
+    const im = t.match(IMG_LINE);
     if (im) {
+      const slides: Slide[] = [];
+      let j = i;
+      for (; j < lines.length; j++) {
+        const sm = lines[j].trim().match(IMG_LINE);
+        if (!sm) break;
+        if (IMG_URL.test(sm[2])) slides.push({ src: sm[2], alt: sm[1], caption: sm[3] });
+      }
+      if (slides.length > 1) {
+        blocks.push(<SlideCarousel key={k} slides={slides} />);
+        i = j;
+        continue;
+      }
       if (IMG_URL.test(im[2]))
         blocks.push(
           <figure key={k}>
