@@ -6,16 +6,21 @@ import { formatDate, readingMinutes, type BlogPost } from "@/lib/blog";
 export function Cover({ post, eager = false }: { post: Pick<BlogPost, "cover_url" | "cover_alt" | "title" | "category">; eager?: boolean }) {
   if (post.cover_url)
     return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={post.cover_url}
-        alt={post.cover_alt || post.title}
-        loading={eager ? "eager" : "lazy"}
-        decoding="async"
-        {...(eager ? { fetchPriority: "high" as const } : {})}
-        width={1200}
-        height={675}
-      />
+      // The whole cover is always shown in a 16:9 frame. A cover of any other shape (such as a
+      // 4:5 Instagram poster) sits uncropped on a soft blurred copy of itself.
+      <span className="cover-frame">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="cover-fill" src={post.cover_url} alt="" aria-hidden="true" loading={eager ? "eager" : "lazy"} decoding="async" />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          className="cover-img"
+          src={post.cover_url}
+          alt={post.cover_alt || post.title}
+          loading={eager ? "eager" : "lazy"}
+          decoding="async"
+          {...(eager ? { fetchPriority: "high" as const } : {})}
+        />
+      </span>
     );
   return (
     <span className="cover-blank" aria-hidden="true">
