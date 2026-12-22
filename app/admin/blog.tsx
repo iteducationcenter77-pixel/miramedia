@@ -20,7 +20,6 @@ import {
   Plus,
   Quote,
   Search,
-  Star,
   Trash2,
   Upload,
   SquarePlay,
@@ -207,7 +206,7 @@ export function BlogAdmin() {
                   <span className="blog-thumb">{p.cover_url ? <img src={p.cover_url} alt="" /> : <PenLine size={16} />}</span>
                   <span className="blog-row-txt">
                     <strong>
-                      {p.featured && <Star size={13} className="feat" />} {p.title}
+                      {p.title}
                     </strong>
                     <small>
                       {p.category} · {st === "draft" ? `edited ${formatDate(p.updated_at)}` : formatDate(p.published_at)} · {readingMinutes(p.content)} min read
@@ -514,9 +513,6 @@ function Editor({ initial, taken, onClose, onSaved }: { initial: Draft; taken: s
             <label className="lbl">Publish date &amp; time</label>
             <input className="inp" type="datetime-local" value={when} onChange={(e) => (setWhen(e.target.value), setDirty(true))} />
             <p className="hint">Leave empty to publish now. Pick a future time to schedule it — it goes live automatically.</p>
-            <label className="check">
-              <input type="checkbox" checked={d.featured} onChange={(e) => set("featured", e.target.checked)} /> Feature at the top of the blog
-            </label>
           </section>
 
           <section className="card">

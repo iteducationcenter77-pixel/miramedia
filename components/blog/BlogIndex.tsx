@@ -5,8 +5,9 @@ import { PostCard } from "./PostCard";
 
 export function BlogIndex({ posts, category }: { posts: BlogPost[]; category?: string }) {
   const list = category ? posts.filter((p) => p.category === category) : posts;
-  const featured = category ? list[0] : (list.find((p) => p.featured) ?? list[0]);
-  const rest = list.filter((p) => p !== featured);
+  // Posts arrive newest first, and the newest one always takes the big card at the top.
+  const latest = list[0];
+  const rest = list.filter((p) => p !== latest);
   const used = new Set(posts.map((p) => p.category));
   const cats = [...BLOG_CATEGORIES.filter((c) => used.has(c)), ...[...used].filter((c) => !(BLOG_CATEGORIES as readonly string[]).includes(c))];
 
@@ -86,7 +87,7 @@ export function BlogIndex({ posts, category }: { posts: BlogPost[]; category?: s
           </div>
         ) : (
           <>
-            {featured && <PostCard post={featured} big />}
+            {latest && <PostCard post={latest} big />}
             {rest.length > 0 && (
               <div className="post-grid">
                 {rest.map((p) => (
