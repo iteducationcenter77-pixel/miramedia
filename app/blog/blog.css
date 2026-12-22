@@ -371,12 +371,9 @@
   grid-template-columns: minmax(0, 720px);
 }
 .article-aside {
-  position: relative;
-}
-.toc,
-.aside-cta {
   position: sticky;
   top: 110px;
+  align-self: start;
 }
 .toc {
   border-left: 1px solid var(--line-2);
@@ -411,7 +408,6 @@
   color: var(--black);
 }
 .aside-cta {
-  top: auto;
   margin-top: 30px;
   background: var(--white);
   border: 1px solid var(--line);
@@ -430,10 +426,8 @@
   }
   .article-aside {
     order: -1;
-  }
-  .toc,
-  .aside-cta {
     position: static;
+    align-self: auto;
   }
   .aside-cta {
     display: none;
