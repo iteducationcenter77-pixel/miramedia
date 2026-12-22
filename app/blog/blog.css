@@ -1,6 +1,6 @@
 /* ───────────── MIRΛ Journal (blog) ───────────── */
 .blog-site .nav {
-  background: rgba(247, 245, 242, 0.86);
+  background: rgba(247, 245, 242, 0.98);
   backdrop-filter: saturate(1.4) blur(18px);
   -webkit-backdrop-filter: saturate(1.4) blur(18px);
   box-shadow: 0 1px 0 var(--line);
